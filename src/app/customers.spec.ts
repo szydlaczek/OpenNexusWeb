@@ -119,7 +119,9 @@ describe('Customers list', () => {
     const session = TestBed.inject(Session);
     for (const value of ['', ' ', '00000000-0000-0000-0000-000000000000', id + '&page=2',
       undefined, null, [id]]) {
-      await expect(session.contacts(value as string, 1, new AbortController().signal)).rejects.toThrow();
+      const signal = new AbortController().signal;
+      await expect(session.contacts(value as string, 1, signal)).rejects.toThrow();
+      await expect(session.activities(value as string, 1, '', '', signal)).rejects.toThrow();
     }
     expect(fetchPage).not.toHaveBeenCalled();
   });
@@ -177,4 +179,62 @@ describe('Customers list', () => {
     await visible('Demo');
     expect(TestBed.inject(Session).state()).toBe('authenticated');
   });
+
+  const activities = (customerId: string | null = id) => Response.json({
+    items: [{ id: 'a', customerId, contactId: customerId ? null : 'contact', subject: 'Rozmowa z Anną',
+      kind: 'Call', status: 'InProgress', dueAt: '2030-01-02T01:15:00+02:00' }],
+    page: 1, pageSize: 20, totalCount: 1,
+  });
+
+  async function openActivities() {
+    render();
+    await visible('Demo');
+    click('Aktywności');
+  }
+
+  it('rejects invalid pages and does not fetch activities without a valid page', async () => {
+    for (const page of [0, -1, 1.5, NaN]) {
+      await expect(TestBed.inject(Session).activities(id, page, '', '', new AbortController().signal))
+        .rejects.toThrow();
+    }
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it.each([null, 'other'])('rejects customerId %s, retries and shows empty filtered results', async customerId => {
+    fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(activities(customerId))
+      .mockResolvedValueOnce(activities())
+      .mockResolvedValueOnce(Response.json({ items: [], page: 1, pageSize: 20, totalCount: 0 }));
+    await openActivities();
+    await visible('Spróbuj ponownie');
+    expect(root.querySelector('li')).toBeNull();
+    click('Spróbuj ponownie');
+    await visible('Rozmowa z Anną');
+    expect(root.querySelector('time')?.textContent).toContain('23:15 UTC');
+    expect(root.querySelector('li')?.textContent).toContain('W toku');
+    change('select', 'Meeting');
+    await visible('Brak aktywności');
+    expect(root.querySelector('li')).toBeNull();
+    expect(fetchPage.mock.calls[3][0]).toBe(
+      `http://127.0.0.1:4200/api/activities?customerId=${id}&page=1&pageSize=20&kind=Meeting`);
+  });
+
+  it.each([[401, 'Sesja wygasła'], [403, 'Brak uprawnień do odczytu aktywności']] as const)(
+    'clears activities on HTTP %i and ignores superseded results', async (status, message) => {
+      const slow = pendingResponse();
+      fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(activities())
+        .mockReturnValueOnce(slow.promise).mockResolvedValueOnce(new Response(null, { status }));
+      await openActivities();
+      await visible('Rozmowa z Anną');
+      click('Odśwież');
+      await visible('Pobieranie aktywności');
+      expect(root.querySelector('li')).toBeNull();
+      change('select', 'Note');
+      await visible(message);
+      expect(fetchPage.mock.calls[2][1].signal.aborted).toBe(true);
+      slow.resolve(activities());
+      await new Promise(resolve => setTimeout(resolve, 10));
+      expect(root.textContent).toContain(message);
+      expect(root.querySelector('li')).toBeNull();
+      expect(TestBed.inject(Session).state()).toBe(status === 401 ? 'expired' : 'authenticated');
+    });
 });

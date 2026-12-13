@@ -30,7 +30,7 @@ npm install --prefix "$state/browser-tools" --ignore-scripts playwright@1.62.1
 NODE_PATH="$state/browser-tools/node_modules" node dev/smoke.cjs "$state"
 ```
 
-Expect exit 0 and the checks below at 320×640. The first session advances the clock six minutes to check expiry. The second repeats login and completes the workflow. Initially only **Demo Web** should be returned despite the second tenant. The script then adds a second local customer, grants the disposable Reader `contacts.read` and checks both contact lists, including page two for Demo Web. It queries the foreign customer ID with the local Reader and expects zero contacts. Removing only `contacts.read` must hide the displayed contacts while allowing return to Customers. The final field probe writes to disposable data and logs the retention result without asserting it. Stop both servers with Ctrl+C after success or failure and start fresh before repeating.
+Expect exit 0 and the checks below at 320×640. The first session advances the clock six minutes to check expiry. The second repeats login and completes the workflow. Initially only **Demo Web** should be returned despite the second tenant. The script then adds a second local customer, grants the disposable Reader `contacts.read` and checks both contact lists, including page two for Demo Web. It queries the foreign customer ID with the local Reader and expects zero contacts. Removing only `contacts.read` must hide the displayed contacts while allowing return to Customers. The activities check grants only `activities.read` alongside `customers.read`. It checks direct links across two customers, excludes a contact-only note and a foreign tenant, verifies UTC and changes each filter from page two. Revoking `activities.read` clears the rows and still allows return to Customers. The final field probe writes to disposable data and logs the retention result without asserting it. Stop both servers with Ctrl+C after success or failure and start fresh before repeating.
 
 ## Manual browser checks
 
@@ -56,7 +56,7 @@ Before logout the script creates a hidden optional field and a synthetic Paging 
 
 ## Trust boundary
 
-The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Only same-origin customer requests, the fixed /api/contacts list with a validated customer UUID and the fixed /api/metadata/entities/customers.customer check carry a bearer token. The development proxy forwards them to http://127.0.0.1:5080 without following redirects.
+The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Only same-origin customer requests, the fixed /api/contacts and /api/activities lists with a validated customer UUID and the fixed /api/metadata/entities/customers.customer check carry a bearer token. The development proxy forwards them to http://127.0.0.1:5080 without following redirects.
 
 The API uses HTTPS metadata and signing keys from https://localhost:8443/realms/web. Both Audience and ValidAudience are opennexus-api. The generated certificate lasts one day. A fixed mapper signs one random test company UUID as tenant_id. The SPA cannot select a company. The tenant creation ID in seed.py is only for Directory provisioning.
 

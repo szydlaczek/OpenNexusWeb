@@ -14,7 +14,7 @@ The first milestone is an authenticated Customers workflow backed by OpenNexusAp
 
 Follow the [Contacts and Activities contract](https://github.com/szydlaczek/OpenNexusApi/blob/main/api/specs/contacts-activities.md). Both lists use server-side `customerId`, one-based `page`, `pageSize` (1–100) and the returned total count.
 
-### WEB-06 — Customer contacts (In review)
+### WEB-06 — Customer contacts (Done, [PR #8](https://github.com/szydlaczek/OpenNexusWeb/pull/8))
 
 [Browser smoke](dev/smoke.cjs) passed locally in Chromium at 320×640 with the pinned API. It checked 21 contacts across two pages, return to Customers, a second customer, a foreign tenant probe and independent loss of `contacts.read`. All 31 tests and the production build passed.
 
@@ -22,9 +22,9 @@ Open a read-only list from the selected Customers row using `GET /api/contacts`.
 
 On a mobile viewport, open the list, page through it and return. Seed another customer in the same tenant and another tenant. Verify only the selected customer's contacts appear. Keep `customers.read` and revoke `contacts.read` independently to verify 403.
 
-### WEB-07 — Customer activities (planned)
+### WEB-07 — Customer activities (In review)
 
-Add a separate read-only tab using `GET /api/activities`. Show due dates when present. Filter by `kind` (Note, Task, Call, Meeting) and `status` (Planned, InProgress, Completed, Cancelled). Reset paging when filters change.
+Open a separate read-only section from the customer row using `GET /api/activities`. Show due dates when present. Filter by `kind` (Note, Task, Call, Meeting) and `status` (Planned, InProgress, Completed, Cancelled). Reset paging when filters change.
 
 Verify filtering and paging with activities linked directly to the customer. Exclude activities linked only to a contact. Defer a combined timeline across contacts and opportunities until CRM-02 defines the contract. Verify 403 when only `activities.read` is revoked.
 

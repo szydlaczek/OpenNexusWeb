@@ -42,6 +42,18 @@ interface Page<T> {
   totalCount: number;
 }
 
+export type ActivityKind = 'Note' | 'Task' | 'Call' | 'Meeting';
+export type ActivityStatus = 'Planned' | 'InProgress' | 'Completed' | 'Cancelled';
+export type ActivityPage = Page<{
+  id: string;
+  customerId: string | null;
+  contactId: string | null;
+  subject: string;
+  kind: ActivityKind;
+  status: ActivityStatus;
+  dueAt: string | null;
+}>;
+
 export type ContactPage = Page<{
   id: string;
   customerId: string | null;
@@ -148,10 +160,25 @@ export class Session {
   }
 
   async contacts(customerId: string, page: number, signal: AbortSignal) {
+    return this.customerList<ContactPage>('/api/contacts', customerId, page, signal);
+  }
+
+  async activities(customerId: string, page: number, kind: string, status: string, signal: AbortSignal) {
+    const result = await this.customerList<ActivityPage>('/api/activities', customerId, page, signal, kind, status);
+    if (result && result !== 'denied' && result.items.some(item => item.contactId != null)) {
+      throw new Error('Unexpected contact link');
+    }
+    return result;
+  }
+
+  private async customerList<T extends ContactPage | ActivityPage>(path: '/api/contacts' | '/api/activities',
+      customerId: string, page: number, signal: AbortSignal, kind = '', status = '') {
     validateCustomerId(customerId);
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ customerId, page: String(page), pageSize: '20' });
-    const result = await this.list<ContactPage>('/api/contacts', params, page, signal);
+    if (kind) params.set('kind', kind);
+    if (status) params.set('status', status);
+    const result = await this.list<T>(path, params, page, signal);
     if (result && result !== 'denied' &&
         result.items.some(item => item.customerId?.toLowerCase() !== customerId.toLowerCase())) {
       throw new Error('Unexpected customer');
@@ -159,7 +186,7 @@ export class Session {
     return result;
   }
 
-  private async list<T extends Page<unknown>>(path: typeof customersPath | '/api/contacts',
+  private async list<T extends Page<unknown>>(path: typeof customersPath | '/api/contacts' | '/api/activities',
       params: URLSearchParams, number: number, signal: AbortSignal): Promise<T | 'denied' | null> {
     const response = await this.request(path + '?' + params, signal);
     if (!response) return null;
