@@ -41,3 +41,15 @@ elif sys.argv[2] in ('deny', 'allow'):
     current = api(path, None, 'GET')
     api(path, dict(name='Reader', expectedVersion=current['version'],
                    permissions=['customers.read'] if sys.argv[2] == 'allow' else []), 'PUT')
+elif sys.argv[2] == 'isolation-fixture':
+    # Only the smoke stack. No token issued by this realm selects the second tenant.
+    import subprocess
+    import uuid
+    other = str(uuid.uuid4())
+    api('tenants', dict(id=other, name='Isolation fixture'))
+    project = 'web02-' + state.suffix[1:].lower()
+    subprocess.run(['docker', 'exec', '-i', project + '-postgres-1', 'psql', '-v', 'ON_ERROR_STOP=1',
+                    '-U', 'postgres', '-d', 'web'], check=True, text=True, input=f"""
+        INSERT INTO customers.customers ("Id","Name","Status","CustomFields","TenantId","CreatedAt","UpdatedAt")
+        VALUES (gen_random_uuid(),'Foreign fixture','Lead','{{}}','{other}',now(),now());
+    """)

@@ -36,3 +36,11 @@ The development build enables the public web client only on http://127.0.0.1:420
 The API uses HTTPS metadata and signing keys from https://localhost:8443/realms/web. Both Audience and ValidAudience are opennexus-api. The generated certificate lasts one day. A fixed mapper signs one random test company UUID as tenant_id. The SPA cannot select a company. The tenant creation ID in seed.py is only for Directory provisioning.
 
 A separate confidential service client has no interactive login. Its generated secret stays local. Only its issuer and subject are configured for provisioning. It creates the company as Owner, a Reader role with customers.read, the membership for the imported Keycloak user UUID (sub) and a sample customer through authenticated API calls. Email is only a login identifier. Directory resolves current access on each request.
+
+## Windows with WSL2
+
+This is a Linux workflow. The following WSL2 setup is unverified on Windows. Use Docker Desktop with Linux containers and WSL integration enabled for your distribution. Clone both repositories side by side under the Linux home directory (for example ~/src) using Git inside WSL with LF line endings. Install the Linux tools listed above in that distribution, including a Chromium browser that runs under WSLg.
+
+Run all three terminals in the same WSL distribution. Before starting, check that `docker info`, `docker compose version`, `dotnet --version` (from OpenNexusApi/api), `node --version` and `chromium --version` work there. Use the Linux Chromium command above so that the disposable profile and certificate pin stay in WSL. If the browser executable has a different name, substitute that name. If WSLg or Docker integration is unavailable, use a Linux host. Keep all bindings on loopback and avoid installing the temporary certificate system-wide.
+
+Run `bash dev/test-cleanup.sh` to check cleanup on Python and OpenSSL failures without starting Docker.

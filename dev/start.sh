@@ -4,6 +4,7 @@ umask 077
 here=$(cd "$(dirname "$0")" && pwd)
 api=$(cd "${1:?Pass the path to OpenNexusApi/api}" && pwd)
 DEV_DIR=$(mktemp -d /tmp/web02.XXXXXXXX)
+trap 'rm -rf -- "$DEV_DIR"' EXIT
 export DEV_DIR
 cd "$DEV_DIR"
 python3 "$here/realm.py"
@@ -14,7 +15,8 @@ chmod 644 tls.key tls.crt web-realm.json
 set -a
 source ./env
 set +a
-stack() { docker compose -p "web02-$$" -f "$here/compose.yaml" "$@"; }
+project=web02-${DEV_DIR##*.}
+stack() { docker compose -p "${project,,}" -f "$here/compose.yaml" "$@"; }
 trap 'stack down -v || true; rm -rf -- "$DEV_DIR"' EXIT
 stack up -d
 echo "Local state: $DEV_DIR"
