@@ -31,3 +31,24 @@ SH
   [[ $status == 42 && ! -e $(cat "$sandbox/path") && ! -e "$sandbox/docker-called" ]]
   echo "Cleaned up after $command failure"
 done
+
+# The migration loop also uses a project name. Teardown must still target the original stack.
+unlink "$sandbox/python3"
+unlink "$sandbox/openssl"
+cat >"$sandbox/docker" <<'SH'
+#!/bin/bash
+set -eu
+[[ $1 == compose && $2 == -p && $3 == web02-* ]]
+echo "$3 ${6} ${7}" >>"$sandbox/commands"
+SH
+cat >"$sandbox/dotnet" <<'SH'
+#!/bin/bash
+if [[ $1 == run ]]; then exit 42; fi
+SH
+chmod +x "$sandbox/dotnet"
+status=0
+bash "$here/start.sh" "$sandbox" || status=$?
+[[ $status == 42 ]]
+read -r stack action flag <"$sandbox/commands"
+[[ $action == up && $flag == -d && $(tail -1 "$sandbox/commands") == "$stack down -v" ]]
+echo "Teardown targets the original disposable stack after migrations"

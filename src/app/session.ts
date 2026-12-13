@@ -20,8 +20,13 @@ export interface CustomerInput {
 
 const customersPath = '/api/customers';
 
+function validateCustomerId(id: string) {
+  if (typeof id !== 'string' || id === '00000000-0000-0000-0000-000000000000' ||
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw new Error('Invalid customer ID');
+}
+
 function customerPath(id: string) {
-  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw new Error('Invalid customer ID');
+  validateCustomerId(id);
   return customersPath + '/' + id;
 }
 
@@ -30,12 +35,25 @@ export interface CustomerQuery {
   search: string;
   status: CustomerStatus | '';
 }
-export interface CustomerPage {
-  items: { id: string; name: string; email: string | null; status: CustomerStatus }[];
+interface Page<T> {
+  items: T[];
   page: number;
   pageSize: number;
   totalCount: number;
 }
+
+export type ContactPage = Page<{
+  id: string;
+  customerId: string | null;
+  firstName: string;
+  lastName: string;
+  email: string | null;
+  phone: string | null;
+  jobTitle: string | null;
+  isActive: boolean;
+}>;
+
+export type CustomerPage = Page<{ id: string; name: string; email: string | null; status: CustomerStatus }>;
 
 @Injectable({ providedIn: 'root' })
 export class Session {
@@ -126,15 +144,32 @@ export class Session {
     const params = new URLSearchParams({ page: String(query.page), pageSize: '20' });
     if (query.search.trim()) params.set('search', query.search.trim());
     if (query.status) params.set('status', query.status);
-    const response = await this.request(customersPath + '?' + params, signal);
+    return this.list<CustomerPage>(customersPath, params, query.page, signal);
+  }
+
+  async contacts(customerId: string, page: number, signal: AbortSignal) {
+    validateCustomerId(customerId);
+    if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
+    const params = new URLSearchParams({ customerId, page: String(page), pageSize: '20' });
+    const result = await this.list<ContactPage>('/api/contacts', params, page, signal);
+    if (result && result !== 'denied' &&
+        result.items.some(item => item.customerId?.toLowerCase() !== customerId.toLowerCase())) {
+      throw new Error('Unexpected customer');
+    }
+    return result;
+  }
+
+  private async list<T extends Page<unknown>>(path: typeof customersPath | '/api/contacts',
+      params: URLSearchParams, number: number, signal: AbortSignal): Promise<T | 'denied' | null> {
+    const response = await this.request(path + '?' + params, signal);
     if (!response) return null;
     if (response.status === 403) return 'denied';
-    if (!response.ok) throw new Error('Customers request failed');
-    const page: CustomerPage = await response.json();
+    if (!response.ok) throw new Error('List request failed');
+    const page: T = await response.json();
     if (signal.aborted || this.state() !== 'authenticated') return null;
-    if (!Array.isArray(page.items) || page.page !== query.page || page.pageSize !== 20 ||
+    if (!Array.isArray(page.items) || page.page !== number || page.pageSize !== 20 ||
         !Number.isInteger(page.totalCount) || page.totalCount < 0) {
-      throw new Error('Invalid customer page');
+      throw new Error('Invalid page');
     }
     return page;
   }

@@ -1,12 +1,13 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
+import { CustomerContacts } from './customer-contacts';
 import { CustomerForm } from './customer-form';
 import { CustomerPage, CustomerQuery, Session } from './session';
 
 @Component({
   selector: 'app-customers',
-  imports: [AvButton, AvMessage, CustomerForm],
+  imports: [AvButton, AvMessage, CustomerForm, CustomerContacts],
   styleUrl: './customers.scss',
   template: `
     <h1>Klienci</h1>
@@ -17,7 +18,9 @@ import { CustomerPage, CustomerQuery, Session } from './session';
         }
         @case ('authenticated') {
           <button avButton variant="secondary" (click)="session.logout()">Wyloguj się</button>
-          @if (editor(); as selection) {
+          @if (selected(); as customer) {
+            <app-customer-contacts [customer]="customer" (closed)="selected.set(null); load()" />
+          } @else if (editor(); as selection) {
             <app-customer-form [id]="selection.id" (closed)="close($event)" />
           } @else {
             <button avButton (click)="open(null)">Dodaj klienta</button>
@@ -55,6 +58,8 @@ import { CustomerPage, CustomerQuery, Session } from './session';
                       @if (customer.email) { <div>{{ customer.email }}</div> }
                     </div>
                     <span>{{ labels[customer.status] }}</span>
+                    <button avButton variant="secondary" [attr.aria-label]="'Kontakty klienta ' + customer.name"
+                      (click)="selected.set(customer); saved.set(false)">Kontakty</button>
                     <button avButton variant="secondary" [attr.aria-label]="'Edytuj ' + customer.name"
                       (click)="open(customer.id)">Edytuj</button>
                   </li>
@@ -100,6 +105,7 @@ export class Customers {
   private request?: AbortController;
   private timer?: ReturnType<typeof setTimeout>;
 
+  protected readonly selected = signal<CustomerPage['items'][number] | null>(null);
   protected readonly editor = signal<{ id: string | null } | null>(null);
   protected readonly saved = signal(false);
 
