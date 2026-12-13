@@ -8,6 +8,8 @@ This repository is being initialized. The Angular app, API integration, and loca
 
 ## Frontend plan
 
+See [PLAN.md](PLAN.md) for the implementation sequence and acceptance checks.
+
 - Build the app with standalone Angular components and Angular Router.
 - Install [Avero UI](https://github.com/szydlaczek/AveroNg) from npm and lock the version in the frontend. The component source stays in AveroNg.
 - Start with the Customers screen: a searchable, paginated list with create and edit forms backed by OpenNexusApi.
