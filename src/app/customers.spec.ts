@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
+import { utcDeadline } from './activity-form';
 import { Customers } from './customers';
 import { IDENTITY, Session } from './session';
 
@@ -120,6 +121,9 @@ describe('Customers list', () => {
     for (const value of ['', ' ', '00000000-0000-0000-0000-000000000000', id + '&page=2',
       undefined, null, [id]]) {
       const signal = new AbortController().signal;
+      await expect(session.createActivity(value as string, {
+        kind: 'Task', status: 'Planned', subject: 'x', description: null, dueAt: null,
+      }, signal)).rejects.toThrow();
       await expect(session.contacts(value as string, 1, signal)).rejects.toThrow();
       await expect(session.activities(value as string, 1, '', '', signal)).rejects.toThrow();
     }
@@ -191,6 +195,83 @@ describe('Customers list', () => {
     await visible('Demo');
     click('Aktywności');
   }
+
+  it('allows only quick-create values and projects the payload onto the fixed endpoint', async () => {
+    const session = TestBed.inject(Session);
+    const signal = new AbortController().signal;
+    const draft = { kind: 'Note', status: 'Planned', subject: 'Test', description: null, dueAt: null } as const;
+    for (const extra of [{ kind: 'Call' }, { status: 'Completed' }, { status: 'Cancelled' }]) {
+      await expect(session.createActivity(id, { ...draft, ...extra } as typeof draft, signal)).rejects.toThrow();
+    }
+    expect(fetchPage).not.toHaveBeenCalled();
+    const dirty = { ...draft, customerId: 'other', contactId: id, tenantId: id, customFields: { x: 1 },
+      createdAt: 'now', completedAt: 'now', startsAt: 'now', version: 1 };
+    fetchPage.mockResolvedValueOnce(new Response(null, { status: 201 }));
+    await session.createActivity(id, dirty, signal);
+    expect(fetchPage).toHaveBeenCalledWith('http://127.0.0.1:4200/api/activities', expect.objectContaining({
+      method: 'POST', redirect: 'error', mode: 'same-origin', signal,
+    }));
+    expect(JSON.parse(fetchPage.mock.calls[0][1].body)).toEqual({ ...draft, customerId: id });
+  });
+
+  it('converts local minutes including past dates and rejects invalid calendar values', () => {
+    expect(utcDeadline('')).toBeNull();
+    expect(utcDeadline('2020-01-02T01:30')).toBe(new Date(2020, 0, 2, 1, 30).toISOString());
+    for (const value of ['2025-02-29T12:00', 'bad', '2025-02-28T12:00Z']) {
+      expect(() => utcDeadline(value)).toThrow();
+    }
+  });
+
+  async function startDraft() {
+    fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(activities());
+    await openActivities();
+    await visible('Rozmowa z Anną');
+    click('Dodaj aktywność');
+    await visible('Zapisz aktywność');
+    change('input', 'Szkic');
+  }
+
+  it('rejects blank and oversized text and locks submit until a single 201, even if refresh fails', async () => {
+    await startDraft();
+    for (const text of ['  ', 'a'.repeat(201)]) {
+      change('input', text);
+      click('Zapisz aktywność');
+      await visible('Podaj temat');
+    }
+    const description = root.querySelector('textarea')!;
+    change('input', 'Test');
+    description.value = 'a'.repeat(4001);
+    description.dispatchEvent(new Event('input'));
+    click('Zapisz aktywność');
+    await visible('Skróć opis');
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+    description.value = 'a'.repeat(4000);
+    description.dispatchEvent(new Event('input'));
+    const slow = pendingResponse();
+    fetchPage.mockReturnValueOnce(slow.promise).mockRejectedValueOnce(new Error());
+    click('Zapisz aktywność');
+    click('Zapisz aktywność');
+    await visible('Zapisywanie');
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    slow.resolve(new Response(null, { status: 201 }));
+    await visible('Nie udało się pobrać aktywności');
+    expect(root.textContent).toContain('Zapisano aktywność');
+    expect(root.querySelector('form')).toBeNull();
+    expect(fetchPage).toHaveBeenCalledTimes(4);
+  });
+
+  it.each([[400, 'Firma wymaga'], [403, 'Brak uprawnień'], [500, 'potwierdzić'], [0, 'potwierdzić']] as const)(
+    'keeps the draft and never retries after %i', async (status, message) => {
+      await startDraft();
+      if (status) fetchPage.mockResolvedValueOnce(Response.json({
+        errors: { 'CustomFields.reason': ['A value is required.'] },
+      }, { status }));
+      else fetchPage.mockRejectedValueOnce(new Error());
+      click('Zapisz aktywność');
+      await visible(message);
+      expect(root.querySelector('input')?.value).toBe('Szkic');
+      expect(fetchPage).toHaveBeenCalledTimes(3);
+    });
 
   it('rejects invalid pages and does not fetch activities without a valid page', async () => {
     for (const page of [0, -1, 1.5, NaN]) {

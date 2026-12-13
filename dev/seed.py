@@ -43,11 +43,19 @@ elif sys.argv[2] == 'hidden-fixture':
         configuration=dict(label='Disposable probe', readPermission='metadata.fields.read')))
     customer = api('customers', dict(name='Paging 25', status='Inactive', customFields={'probe': 'sample'}))
     print(customer['id'])
-elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'activities-reader', 'writer-fixture', 'field-reader-fixture'):
+elif sys.argv[2] == 'required-activity-field':
+    api('custom-field-definitions', dict(entityType='activities.activity', key='reason', type='Text',
+        configuration=dict(label='Reason', required=True)))
+elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'activities-reader', 'activities-writer',
+                     'activities-without-customer', 'writer-fixture', 'field-reader-fixture'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
-    if sys.argv[2] == 'activities-reader':
+    if sys.argv[2] == 'activities-without-customer':
+        permissions.remove('customers.read')
+    if sys.argv[2] in ('activities-writer', 'activities-without-customer'):
+        permissions.append('activities.create')
+    if sys.argv[2] in ('activities-reader', 'activities-writer', 'activities-without-customer'):
         permissions.append('activities.read')
     if sys.argv[2] == 'contacts-reader':
         permissions.append('contacts.read')

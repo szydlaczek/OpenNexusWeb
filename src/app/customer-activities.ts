@@ -1,3 +1,4 @@
+import { ActivityForm } from './activity-form';
 import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
@@ -5,13 +6,14 @@ import { ActivityKind, ActivityPage, ActivityStatus, Session } from './session';
 
 @Component({
   selector: 'app-customer-activities',
-  imports: [AvButton, AvMessage],
+  imports: [AvButton, AvMessage, ActivityForm],
   styleUrl: './customers.scss',
   styles: ':host { width: 100%; }',
   template: `
     <section>
-      <button avButton variant="secondary" (click)="closed.emit()">Wróć do klientów</button>
+      <button avButton variant="secondary" [disabled]="editor.saving()" (click)="closed.emit()">Wróć do klientów</button>
       <h2>Aktywności — {{ customer().name }}</h2>
+      <app-activity-form #editor [customerId]="customer().id" (created)="load(1)" />
       <div class="filters">
         <label>Rodzaj
           <select #kind (change)="filter(kind.value, status.value)">
