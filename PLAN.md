@@ -4,11 +4,19 @@ The first milestone is an authenticated Customers workflow backed by OpenNexusAp
 
 | ID | Status | Deliverable | Acceptance |
 | --- | --- | --- | --- |
-| WEB-01 | Planned | Angular workspace with standalone routing, SCSS, a small responsive shell, and `avero-ui` from npm. Start with the verified `avero-ui@0.0.1`; check its peer dependencies against the chosen Angular version and commit the npm lockfile. | A clean checkout passes `npm ci`, the production build, and the first component tests. The shell renders an actual Avero component and is usable at mobile width. |
+| WEB-01 | In review | Angular workspace with standalone routing, SCSS, a small responsive shell, and `avero-ui` from npm. Start with the verified `avero-ui@0.0.1`; check its peer dependencies against the chosen Angular version and commit the npm lockfile. | A clean checkout passes `npm ci`, the production build, and the first component tests. The shell renders an actual Avero component and is usable at mobile width. |
 | WEB-02 | Planned | API configuration and sign-in using an external OIDC provider supported by the backend. Confirm the provider, development origins, and how the signed access token receives tenant context before wiring real sign-in. | A real signed-in user can reach the API and use an allowed tenant. Expired sessions and denied access are handled visibly. No secrets or long-lived tokens are committed, and the frontend does not choose tenant scope using arbitrary headers or request bodies. |
 | WEB-03 | Planned | Customers list using server-side search, status filtering and pagination through `GET /api/customers`. Verify parameter names and response shapes against the backend contract. | Search uses the real API, resets pagination when filters change, and ignores superseded responses. Loading, no results, and errors each have a visible state. |
 | WEB-04 | Planned | Customer create and edit forms using `POST /api/customers`, `GET /api/customers/{id}`, and `PUT /api/customers/{id}`. | API validation errors appear on the form. Updates use the version read from the API; HTTP 409 offers a reload without silently overwriting the record. Do not send unsupported or hidden custom fields on edit. |
 | WEB-05 | Planned | Verify and document the first end-to-end slice, then choose the next screen. | CI builds and tests from the lockfile. A smoke test against the development API verifies sign-in, listing, creation, and editing. Record how to reproduce it and any remaining gaps. |
+
+## WEB-01 verification
+
+- The home page and Customers preview use standalone routes, the Avero SCSS theme, `AvButton` and `AvMessage`. The preview makes no API calls and contains no customer records.
+- `npm ci` installed 312 packages. `npm ls` confirmed the public npm package `avero-ui@0.0.1` resolves its Angular peers to 22.3.3, RxJS to 7.8.2 and Chart.js to 4.6.3.
+- `npm run build -- --configuration production` passed (246.42 kB initial bundle). `npm test -- --watch=false` passed all three component tests for fallback routing, navigation and theme switching.
+- With `npm start`, Chromium 156 passed the [manual checks](README.md#run-locally) at 320×568, 375×667 and 1280×800. Both routes fit without horizontal scrolling and the console showed no errors.
+- The Frontend workflow runs the clean install, production build and component tests on pull requests to `main`. See [README.md](README.md) for local checks.
 
 ## Development rules
 

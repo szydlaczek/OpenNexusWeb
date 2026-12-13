@@ -1,0 +1,46 @@
+section {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2rem;
+  padding: clamp(1.5rem, 6vw, 4rem);
+  background: var(--av-surface);
+  border: 1px solid var(--av-border);
+  border-radius: 1.5rem;
+}
+
+strong {
+  color: var(--av-primary);
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+}
+
+h1 {
+  margin: 0.35em 0;
+  font-size: clamp(1.75rem, 5vw, 3.75rem);
+  letter-spacing: -0.055em;
+  line-height: 1.05;
+  color: var(--av-text-strong);
+}
+
+p {
+  max-width: 42ch;
+  margin: 0 0 1.5rem;
+}
+
+svg {
+  width: 32%;
+  flex-shrink: 0;
+  color: var(--av-primary);
+}
+
+@media (max-width: 42rem) {
+  section {
+    flex-direction: column;
+  }
+
+  svg {
+    width: min(12rem, 70%);
+  }
+}
