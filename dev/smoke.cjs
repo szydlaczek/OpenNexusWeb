@@ -101,6 +101,63 @@ async function check(browser, expiry) {
   } finally {
     grant('allow');
   }
+  grant('activities-fixture');
+  grant('activities-reader');
+  try {
+    const [list] = await Promise.all([customers(200), click('Odśwież')]);
+    const rows = (await list.json()).items;
+    const demo = rows.find(row => row.name === 'Demo Web');
+    const second = rows.find(row => row.name === 'Second Web');
+    const endpoint = base + '/api/activities';
+    const back = () => Promise.all([customers(200), click('Wróć do klientów')]);
+    async function activities(action, customer, number, filters, total, subjects) {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url().startsWith(endpoint + '?')), action(),
+      ]);
+      assert.equal(response.request().method(), 'GET');
+      assert.deepEqual(Object.fromEntries(new URL(response.url()).searchParams),
+        { customerId: customer.id, page: String(number), pageSize: '20', ...filters });
+      assert.equal(response.status(), 200);
+      const result = await response.json();
+      assert.equal(result.totalCount, total);
+      assert.ok(result.items.every(item => item.customerId === customer.id && !item.contactId));
+      assert.deepEqual(result.items.map(item => item.subject), subjects);
+      await visible('Liczba aktywności: ' + total + ' · Strona ' + number);
+      assert.deepEqual(await page.locator('li strong').allTextContents(), subjects);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    const first = Array.from({ length: 20 }, (_, i) => 'Task ' + String(i + 1).padStart(2, '0'));
+    const tasks = { kind: 'Task' };
+    const select = (name, value) => page.getByRole('combobox', { name }).selectOption(value);
+    await activities(() => click('Aktywności klienta Demo Web'), demo, 1, {}, 22, first);
+    await visible('10:30 UTC');
+    await activities(() => click('Następna'), demo, 2, {}, 22, ['Task 21', 'Direct note']);
+    assert.equal(await page.locator('time').count(), 1);
+    await activities(() => select('Rodzaj', 'Task'), demo, 1, tasks, 21, first);
+    await activities(() => click('Następna'), demo, 2, tasks, 21, ['Task 21']);
+    await activities(() => select('Status', 'InProgress'), demo, 1,
+      { ...tasks, status: 'InProgress' }, 1, ['Task 21']);
+    await back();
+    await activities(() => click('Aktywności klienta Second Web'), second, 1, {}, 1, ['Second call']);
+    const probe = await page.request.get(endpoint, {
+      params: { customerId: readFileSync(state + '/foreign-customer', 'utf8'), page: 1, pageSize: 20 },
+      maxRedirects: 0, headers: { Authorization: await list.request().headerValue('authorization') },
+    });
+    assert.equal(probe.status(), 200);
+    assert.deepEqual(await probe.json(), { items: [], totalCount: 0, page: 1, pageSize: 20 });
+    grant('allow');
+    const [denied] = await Promise.all([
+      page.waitForResponse(r => r.url().startsWith(endpoint + '?')), click('Odśwież'),
+    ]);
+    assert.equal(denied.status(), 403);
+    await visible('Brak uprawnień do odczytu aktywności');
+    assert.equal(await page.locator('li').count(), 0);
+    await back();
+    await visible('Demo Web');
+    console.log('Activities at 320px, two page resets, UTC, direct links, tenant isolation and 403 passed');
+  } finally {
+    grant('allow');
+  }
   grant('paging-fixture');
   const search = page.getByRole('searchbox', { name: 'Nazwa lub e-mail' });
   const status = page.getByRole('combobox', { name: 'Status' });

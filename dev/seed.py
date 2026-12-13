@@ -43,10 +43,12 @@ elif sys.argv[2] == 'hidden-fixture':
         configuration=dict(label='Disposable probe', readPermission='metadata.fields.read')))
     customer = api('customers', dict(name='Paging 25', status='Inactive', customFields={'probe': 'sample'}))
     print(customer['id'])
-elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'writer-fixture', 'field-reader-fixture'):
+elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'activities-reader', 'writer-fixture', 'field-reader-fixture'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
+    if sys.argv[2] == 'activities-reader':
+        permissions.append('activities.read')
     if sys.argv[2] == 'contacts-reader':
         permissions.append('contacts.read')
     if sys.argv[2] in ('writer-fixture', 'field-reader-fixture'):
@@ -66,6 +68,17 @@ elif sys.argv[2] == 'contacts-fixture':
         api('contacts', dict(customerId=demo['id'], firstName='Anna', lastName=f'Test {number:02}',
                              email='long.address.for.mobile.layout@example.test', customFields={}))
     api('contacts', dict(customerId=second['id'], firstName='Jan', lastName='Drugi', customFields={}))
+elif sys.argv[2] == 'activities-fixture':
+    demo = api('customers?search=Demo', None, 'GET')['items'][0]
+    second = api('customers?search=Second', None, 'GET')['items'][0]
+    contact = api('contacts?customerId=' + demo['id'], None, 'GET')['items'][0]
+    for number in range(1, 22):
+        api('activities', dict(customerId=demo['id'], subject=f'Task {number:02}', kind='Task',
+                               status='InProgress' if number == 21 else 'Planned',
+                               dueAt=f'2030-01-{number:02}T12:30:00+02:00', customFields={}))
+    api('activities', dict(customerId=demo['id'], subject='Direct note', kind='Note', status='InProgress'))
+    api('activities', dict(contactId=contact['id'], subject='Contact only', kind='Note', status='Planned'))
+    api('activities', dict(customerId=second['id'], subject='Second call', kind='Call', status='Planned'))
 elif sys.argv[2] == 'isolation-fixture':
     # Only the smoke stack. No token issued by this realm selects the second tenant.
     import subprocess
@@ -81,5 +94,8 @@ elif sys.argv[2] == 'isolation-fixture':
         INSERT INTO contacts.contacts ("Id","FirstName","LastName","CustomerId","IsActive","Version",
                                        "CustomFields","TenantId","CreatedAt","UpdatedAt")
         VALUES (gen_random_uuid(),'Foreign','Contact','{foreign}',true,1,'{{}}','{other}',now(),now());
+        INSERT INTO activities.activities ("Id","Subject","Kind","Status","CustomerId","Version",
+                                           "CustomFields","TenantId","CreatedAt","UpdatedAt")
+        VALUES (gen_random_uuid(),'Foreign task','Task','Planned','{foreign}',1,'{{}}','{other}',now(),now());
     """)
     (state / 'foreign-customer').write_text(foreign)
