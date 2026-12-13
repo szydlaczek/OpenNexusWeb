@@ -8,7 +8,35 @@ The first milestone is an authenticated Customers workflow backed by OpenNexusAp
 | WEB-02 | Done ([PR #3](https://github.com/szydlaczek/OpenNexusWeb/pull/3)) | API configuration and sign-in using an external OIDC provider supported by the backend. Confirm the provider, development origins, and how the signed access token receives tenant context before wiring real sign-in. | A real signed-in user can reach the API and use an allowed tenant. Expired sessions and denied access are handled visibly. No secrets or long-lived tokens are committed, and the frontend does not choose tenant scope using arbitrary headers or request bodies. |
 | WEB-03 | Done ([PR #4](https://github.com/szydlaczek/OpenNexusWeb/pull/4)) | Customers list using server-side search, status filtering and pagination through `GET /api/customers`. Verify parameter names and response shapes against the backend contract. | Search uses the real API, resets pagination when filters change, and ignores superseded responses. Loading, no results, and errors each have a visible state. |
 | WEB-04 | Done ([PR #5](https://github.com/szydlaczek/OpenNexusWeb/pull/5)) | Customer create and edit forms using `POST /api/customers`, `GET /api/customers/{id}`, and `PUT /api/customers/{id}`. | API validation errors appear on the form. Updates use the version read from the API; HTTP 409 offers a reload without silently overwriting the record. Do not send unsupported or hidden custom fields on edit. |
-| WEB-05 | In review ([PR #6](https://github.com/szydlaczek/OpenNexusWeb/pull/6)) | Verify and document the first end-to-end slice, then choose the next screen. | CI builds and tests from the lockfile. A smoke test against the development API verifies sign-in, listing, creation, and editing. Record how to reproduce it and any remaining gaps. |
+| WEB-05 | Done ([PR #6](https://github.com/szydlaczek/OpenNexusWeb/pull/6)) | Verify and document the first end-to-end slice, then choose the next screen. | CI builds and tests from the lockfile. A smoke test against the development API verifies sign-in, listing, creation, and editing. Record how to reproduce it and any remaining gaps. |
+
+## Next milestone — customer contacts and activities
+
+Follow the [Contacts and Activities contract](https://github.com/szydlaczek/OpenNexusApi/blob/main/api/specs/contacts-activities.md). Both lists use server-side `customerId`, one-based `page`, `pageSize` (1–100) and the returned total count.
+
+### WEB-06 — Customer contacts (first priority)
+
+Open a read-only list from the selected Customers row using `GET /api/contacts`. Provide a way back to Customers. Show loading, empty, error with retry, sign-in required (401) and access denied (403) states.
+
+On a mobile viewport, open the list, page through it and return. Seed another customer in the same tenant and another tenant. Verify only the selected customer's contacts appear. Keep `customers.read` and revoke `contacts.read` independently to verify 403.
+
+### WEB-07 — Customer activities (planned)
+
+Add a separate read-only tab using `GET /api/activities`. Show due dates when present. Filter by `kind` (Note, Task, Call, Meeting) and `status` (Planned, InProgress, Completed, Cancelled). Reset paging when filters change.
+
+Verify filtering and paging with activities linked directly to the customer. Exclude activities linked only to a contact. Defer a combined timeline across contacts and opportunities until CRM-02 defines the contract. Verify 403 when only `activities.read` is revoked.
+
+### WEB-08 — Quick note or task (planned)
+
+Submit a Note or Task via `POST /api/activities` with the selected `customerId` and initial status Planned or InProgress. Validate the subject and timing, display API validation errors (400) and prevent duplicate submissions. Defer general activity editing and deletion.
+
+Verify that repeated clicks create one record (201 with Location). Check 403 separately for missing `activities.create` and missing `customers.read` when linking a customer.
+
+### WEB-09 — Safe customer edits with custom fields (conditional)
+
+Keep the WEB-04 edit guard until a separate OpenNexusApi contract is implemented and verified. The server must check `expectedVersion`, update basic customer details and preserve every stored `customFields` value atomically, even if field permissions change. Verify hidden and visible values survive a save and a stale version returns 409 without writing.
+
+Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 
 ## WEB-01 verification
 
@@ -47,9 +75,9 @@ The first milestone is an authenticated Customers workflow backed by OpenNexusAp
 ## Development rules
 
 - Keep features in small pull requests. Update this plan with the actual status and test evidence in the change it tracks.
-- Prefer the npm package's public exports. Do not vendor Avero UI source or copy its documentation playground.
+- Use only public exports from the published npm package. No AveroNg changes or package releases are planned. Do not vendor Avero UI source or copy its documentation playground.
 - Use API contracts and server-side authorization as the source of truth. Use mock data for tests or clearly labeled demos, not as the production data source.
-- Defer deletion, configurable Custom Fields UI, Contacts, Activities, and Sales until the first Customers workflow is verified.
+- Require a green production build and tests for each PR. For each feature, run the browser flow end to end against the real local API with permission and tenant isolation checks. No deployments.
 
 ## Sources
 
