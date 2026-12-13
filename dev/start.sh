@@ -15,8 +15,8 @@ chmod 644 tls.key tls.crt web-realm.json
 set -a
 source ./env
 set +a
-project=web02-${DEV_DIR##*.}
-stack() { docker compose -p "${project,,}" -f "$here/compose.yaml" "$@"; }
+compose_project=web02-${DEV_DIR##*.}
+stack() { docker compose -p "${compose_project,,}" -f "$here/compose.yaml" "$@"; }
 trap 'stack down -v || true; rm -rf -- "$DEV_DIR"' EXIT
 stack up -d
 echo "Local state: $DEV_DIR"
