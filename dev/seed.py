@@ -1,0 +1,55 @@
+"""Use the local service identity only for Directory setup and smoke fixtures."""
+import http.client
+import json
+import ssl
+import sys
+from pathlib import Path
+from urllib.parse import urlencode
+
+state = Path(sys.argv[1])
+realm = json.loads((state / 'web-realm.json').read_text())
+client = realm['clients'][1]
+tenant = client['protocolMappers'][1]['config']['claim.value']
+reader = realm['users'][1]['id']
+issuer = 'https://localhost:8443/realms/web'
+
+kc = http.client.HTTPSConnection('localhost', 8443, context=ssl.create_default_context(cafile=str(state / 'tls.crt')))
+kc.request('POST', '/realms/web/protocol/openid-connect/token',
+           urlencode(dict(grant_type='client_credentials', client_id='bootstrap', client_secret=client['secret'])),
+           {'Content-Type': 'application/x-www-form-urlencoded'})
+token = json.load(kc.getresponse())['access_token']
+
+
+def api(path, data, method='POST'):
+    conn = http.client.HTTPConnection('127.0.0.1', 5080)
+    conn.request(method, '/api/' + path, json.dumps(data) if data is not None else None,
+                 {'Authorization': 'Bearer ' + token, 'Content-Type': 'application/json'})
+    result = conn.getresponse()
+    if result.status not in (200, 201):
+        raise SystemExit(f'{method} {path} failed ({result.status})')
+    return json.load(result)
+
+
+if len(sys.argv) == 2:
+    api('tenants', dict(id=tenant, name='Web Demo'))
+    role = api('roles', dict(name='Reader', permissions=['customers.read']))
+    api('memberships', dict(issuer=issuer, subject=reader, displayName='Dev', roleIds=[role['id']]))
+    api('customers', dict(name='Demo Web', status='Lead', customFields={}))
+    (state / 'role').write_text(role['id'])
+elif sys.argv[2] in ('deny', 'allow'):
+    path = 'roles/' + (state / 'role').read_text()
+    current = api(path, None, 'GET')
+    api(path, dict(name='Reader', expectedVersion=current['version'],
+                   permissions=['customers.read'] if sys.argv[2] == 'allow' else []), 'PUT')
+elif sys.argv[2] == 'isolation-fixture':
+    # Only the smoke stack. No token issued by this realm selects the second tenant.
+    import subprocess
+    import uuid
+    other = str(uuid.uuid4())
+    api('tenants', dict(id=other, name='Isolation fixture'))
+    project = 'web02-' + state.suffix[1:].lower()
+    subprocess.run(['docker', 'exec', '-i', project + '-postgres-1', 'psql', '-v', 'ON_ERROR_STOP=1',
+                    '-U', 'postgres', '-d', 'web'], check=True, text=True, input=f"""
+        INSERT INTO customers.customers ("Id","Name","Status","CustomFields","TenantId","CreatedAt","UpdatedAt")
+        VALUES (gen_random_uuid(),'Foreign fixture','Lead','{{}}','{other}',now(),now());
+    """)

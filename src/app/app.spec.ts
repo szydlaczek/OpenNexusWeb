@@ -25,7 +25,7 @@ describe('App', () => {
     expect(fixture.nativeElement.querySelector('h1').textContent).toContain('Witaj w OpenNexus');
   });
 
-  it('opens the customers preview and returns home through the navigation', async () => {
+  it('opens the customers screen and returns home through the navigation', async () => {
     const fixture = TestBed.createComponent(App);
     fixture.detectChanges();
     const router = TestBed.inject(Router);
@@ -35,7 +35,7 @@ describe('App', () => {
     customers.click();
     await fixture.whenStable();
     expect(router.url).toBe('/customers');
-    expect(fixture.nativeElement.querySelector('av-message').textContent).toContain('po podłączeniu API');
+    expect(fixture.nativeElement.querySelector('av-message').textContent).toContain('Brak konfiguracji');
 
     home.click();
     await fixture.whenStable();

@@ -1,0 +1,21 @@
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4.7
+    command: start-dev --import-realm --http-enabled=false --hostname=https://localhost:8443 --https-certificate-file=/tls.crt --https-certificate-key-file=/tls.key
+    ports: ["127.0.0.1:8443:8443"]
+    volumes:
+      - ${DEV_DIR:?}/tls.crt:/tls.crt:ro
+      - ${DEV_DIR:?}/tls.key:/tls.key:ro
+      - ${DEV_DIR:?}/web-realm.json:/opt/keycloak/data/import/web-realm.json:ro
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: web
+      POSTGRES_PASSWORD: ${LOCAL_PASSWORD:?}
+    ports: ["127.0.0.1:15432:5432"]
+  rabbit:
+    image: rabbitmq:4-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: web
+      RABBITMQ_DEFAULT_PASS: ${LOCAL_PASSWORD:?}
+    ports: ["127.0.0.1:15672:5672"]

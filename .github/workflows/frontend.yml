@@ -19,3 +19,55 @@ jobs:
       - run: npm ci
       - run: npm run build -- --configuration production
       - run: npm test -- --watch=false
+
+  local-sign-in:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          path: OpenNexusWeb
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          repository: szydlaczek/OpenNexusApi
+          ref: 2f93dcc32d4827d8045b41e80f0706b98992bfb2
+          path: OpenNexusApi
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: OpenNexusApi/api/global.json
+      - name: Test disposable stack and browser login
+        working-directory: OpenNexusWeb
+        run: |
+          set -euo pipefail
+          bash dev/test-cleanup.sh
+          npm ci
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.62.1
+          export NODE_PATH="$RUNNER_TEMP/browser/node_modules"
+          log="$RUNNER_TEMP/stack.log"
+          setsid bash dev/start.sh ../OpenNexusApi/api >"$log" 2>&1 &
+          api=$!
+          trap 'kill -TERM -- "-$api" 2>/dev/null || true; wait "$api" || true' EXIT
+          for attempt in {1..180}; do
+            kill -0 "$api" || { echo "Startup failed after $(grep -c '^Done\.' "$log") migrations"; exit 1; }
+            if curl -fs http://127.0.0.1:5080/health/ready >/dev/null; then break; fi
+            sleep 3
+          done
+          curl -fsS http://127.0.0.1:5080/health/ready
+          state=$(sed -n 's/^Local state: //p' "$log")
+          test "$(grep -c '^Done\.' "$log")" = 8
+          echo "Eight migrations completed"
+          docker ps --format '{{.Image}} {{.Ports}}'
+          python3 dev/seed.py "$state"
+          python3 dev/seed.py "$state" isolation-fixture
+          npm start >"$RUNNER_TEMP/web.log" 2>&1 &
+          curl --retry 30 --retry-connrefused --retry-delay 2 -fs http://127.0.0.1:4200/ >/dev/null
+          node dev/smoke.cjs "$state"
+          kill -TERM -- "-$api"
+          wait "$api" || true
+          trap - EXIT
+          test ! -e "$state"
