@@ -4,7 +4,7 @@ OpenNexusWeb is the Angular frontend for [OpenNexusApi](https://github.com/szydl
 
 ## Run locally
 
-OpenNexusWeb uses standalone Angular routes and an Avero UI theme switch. The shell runs without a backend. For email sign-in and a real first page of customers, see [the local Keycloak setup](dev/README.md).
+OpenNexusWeb uses standalone Angular routes and an Avero UI theme switch. The shell runs without a backend. For email sign-in and the searchable customer list, see [the local Keycloak setup](dev/README.md).
 
 Use Node.js 24.15.0 or later in the 24.x series (tested with 24.22.3) and npm 11. From the repository root, run
 

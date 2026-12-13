@@ -41,6 +41,10 @@ elif sys.argv[2] in ('deny', 'allow'):
     current = api(path, None, 'GET')
     api(path, dict(name='Reader', expectedVersion=current['version'],
                    permissions=['customers.read'] if sys.argv[2] == 'allow' else []), 'PUT')
+elif sys.argv[2] == 'paging-fixture':
+    for number in range(1, 23):
+        api('customers', dict(name=f'Paging {number:02}', status='Active' if number <= 21 else 'Inactive',
+                              customFields={}))
 elif sys.argv[2] == 'isolation-fixture':
     # Only the smoke stack. No token issued by this realm selects the second tenant.
     import subprocess

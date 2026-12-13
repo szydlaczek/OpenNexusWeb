@@ -1,4 +1,4 @@
-# WEB-02 local sign-in
+# Local sign-in and customer list
 
 Use a clean Linux shell, Docker with Compose v2, Bash, OpenSSL 3, Python 3, Chromium, Node 24 and the .NET 10 SDK from the API's global.json. Use a fresh sibling checkout of [OpenNexusApi](https://github.com/szydlaczek/OpenNexusApi) without user JWT overrides. Run these commands from OpenNexusWeb. This disposable stack is for a trusted local machine only.
 
@@ -28,6 +28,8 @@ chromium --user-data-dir="$state/browser" --ignore-certificate-errors-spki-list=
 2. Run `python3 dev/seed.py "$state" deny` and click **Odśwież**. Expect a permission warning. Repeat with `allow` and refresh to recover without signing in again.
 3. Click **Wyloguj się** and check that the list disappears and sign-in returns. Access tokens live only in memory. Reloading requires sign-in. Expiry also clears access and prompts for sign-in.
 4. Close Chromium and stop both terminals with Ctrl+C. The launcher removes its Compose project, volumes and temporary files on exit. After an abrupt shutdown, check for leftover containers and private files before restarting.
+
+The CI smoke test uses a fresh stack. After the access checks it runs `python3 dev/seed.py "$state" paging-fixture` once. Search for **Paging** (22 results), choose **Aktywny** (21), then **Następna** (Paging 21). Choose **Nieaktywny** to return to page 1 (Paging 22).
 
 ## Trust boundary
 
