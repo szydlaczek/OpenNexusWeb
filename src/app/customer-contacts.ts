@@ -1,0 +1,87 @@
+import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { AvButton } from 'avero-ui/button';
+import { AvMessage } from 'avero-ui/message';
+import { ContactPage, Session } from './session';
+
+@Component({
+  selector: 'app-customer-contacts',
+  imports: [AvButton, AvMessage],
+  styleUrl: './customers.scss',
+  styles: ':host { width: 100%; }',
+  template: `
+    <section>
+      <button avButton variant="secondary" (click)="closed.emit()">Wróć do klientów</button>
+      <h2>Kontakty — {{ customer().name }}</h2>
+      @let result = page();
+      @if (result === null) {
+        <p role="status">Pobieranie kontaktów…</p>
+      } @else if (result === 'denied') {
+        <av-message severity="warn" text="Brak uprawnień do odczytu kontaktów." />
+      } @else if (result === 'error') {
+        <av-message severity="error" text="Nie udało się pobrać kontaktów." />
+        <button avButton (click)="load()">Spróbuj ponownie</button>
+      } @else {
+        @if (!result.totalCount) {
+          <p role="status">Ten klient nie ma jeszcze kontaktów.</p>
+        } @else {
+          <p role="status">Liczba kontaktów: {{ result.totalCount }} · Strona {{ result.page }} z {{ pages(result) }}</p>
+          <ul aria-label="Kontakty">
+            @for (contact of result.items; track contact.id) {
+              <li>
+                <div>
+                  <strong>{{ contact.firstName }} {{ contact.lastName }}</strong>
+                  @if (contact.jobTitle) { <div>{{ contact.jobTitle }}</div> }
+                  @if (contact.email) { <div>{{ contact.email }}</div> }
+                  @if (contact.phone) { <div>{{ contact.phone }}</div> }
+                </div>
+                <span>{{ contact.isActive ? 'Aktywny' : 'Nieaktywny' }}</span>
+              </li>
+            }
+          </ul>
+          @if (pages(result) > 1 || result.page > 1) {
+            <nav aria-label="Strony kontaktów">
+              <button avButton variant="secondary" [disabled]="result.page === 1"
+                (click)="load(result.page - 1)">Poprzednia</button>
+              <button avButton [disabled]="result.page >= pages(result)"
+                (click)="load(result.page + 1)">Następna</button>
+            </nav>
+          }
+        }
+        <button avButton variant="secondary" (click)="load()">Odśwież</button>
+      }
+    </section>
+  `,
+})
+export class CustomerContacts {
+  readonly customer = input.required<{ id: string; name: string }>();
+  readonly closed = output<void>();
+  protected readonly page = signal<ContactPage | 'denied' | 'error' | null>(null);
+  private readonly session = inject(Session);
+  private request?: AbortController;
+  private current = 1;
+
+  constructor() {
+    inject(DestroyRef).onDestroy(() => this.request?.abort());
+  }
+
+  ngOnInit() {
+    void this.load();
+  }
+
+  protected pages(result: ContactPage) {
+    return Math.ceil(result.totalCount / result.pageSize);
+  }
+
+  protected async load(page = this.current) {
+    this.request?.abort();
+    const request = this.request = new AbortController();
+    this.current = page;
+    this.page.set(null);
+    try {
+      const result = await this.session.contacts(this.customer().id, page, request.signal);
+      if (!request.signal.aborted) this.page.set(result);
+    } catch {
+      if (!request.signal.aborted) this.page.set('error');
+    }
+  }
+}

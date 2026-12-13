@@ -14,7 +14,9 @@ The first milestone is an authenticated Customers workflow backed by OpenNexusAp
 
 Follow the [Contacts and Activities contract](https://github.com/szydlaczek/OpenNexusApi/blob/main/api/specs/contacts-activities.md). Both lists use server-side `customerId`, one-based `page`, `pageSize` (1–100) and the returned total count.
 
-### WEB-06 — Customer contacts (first priority)
+### WEB-06 — Customer contacts (In review)
+
+[Browser smoke](dev/smoke.cjs) passed locally in Chromium at 320×640 with the pinned API. It checked 21 contacts across two pages, return to Customers, a second customer, a foreign tenant probe and independent loss of `contacts.read`. All 31 tests and the production build passed.
 
 Open a read-only list from the selected Customers row using `GET /api/contacts`. Provide a way back to Customers. Show loading, empty, error with retry, sign-in required (401) and access denied (403) states.
 

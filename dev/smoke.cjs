@@ -48,6 +48,59 @@ async function check(browser, expiry) {
   }
   await Promise.all([customers(200), click('Odśwież')]);
   await visible('Demo Web');
+  grant('contacts-fixture');
+  grant('contacts-reader');
+  try {
+    const [list] = await Promise.all([customers(200), click('Odśwież')]);
+    const rows = (await list.json()).items;
+    const demo = rows.find(row => row.name === 'Demo Web');
+    const second = rows.find(row => row.name === 'Second Web');
+    const back = () => Promise.all([customers(200), click('Wróć do klientów')]);
+    async function contacts(button, customer, number, names) {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url().startsWith(base + '/api/contacts?')),
+        click(button),
+      ]);
+      assert.equal(response.request().method(), 'GET');
+      assert.deepEqual(Object.fromEntries(new URL(response.url()).searchParams),
+        { customerId: customer.id, page: String(number), pageSize: '20' });
+      if (!names) {
+        assert.equal(response.status(), 403);
+        await visible('Brak uprawnień do odczytu kontaktów');
+        assert.equal(await page.locator('li').count(), 0);
+        return;
+      }
+      assert.equal(response.status(), 200);
+      const result = await response.json();
+      assert.ok(result.items.every(item => item.customerId === customer.id));
+      assert.equal(result.totalCount, customer === demo ? 21 : 1);
+      await visible('Liczba kontaktów: ' + result.totalCount + ' · Strona ' + number);
+      assert.deepEqual(await page.locator('li strong').allTextContents(), names);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    await contacts('Kontakty klienta Demo Web', demo, 1,
+      Array.from({ length: 20 }, (_, i) => 'Anna Test ' + String(i + 1).padStart(2, '0')));
+    await contacts('Następna', demo, 2, ['Anna Test 21']);
+    await back();
+    await contacts('Kontakty klienta Second Web', second, 1, ['Jan Drugi']);
+
+    // Probe the foreign fixture directly with the same local Reader session.
+    const foreign = readFileSync(state + '/foreign-customer', 'utf8');
+    const probe = await page.request.get(base + '/api/contacts', {
+      params: { customerId: foreign, page: 1, pageSize: 20 }, maxRedirects: 0,
+      headers: { Authorization: await list.request().headerValue('authorization') },
+    });
+    assert.equal(probe.status(), 200);
+    assert.deepEqual(await probe.json(), { items: [], totalCount: 0, page: 1, pageSize: 20 });
+
+    grant('allow');
+    await contacts('Odśwież', second, 1, null);
+    await back();
+    await visible('Demo Web');
+    console.log('Contacts paging at 320px, two customers, foreign tenant and contacts-only revocation passed');
+  } finally {
+    grant('allow');
+  }
   grant('paging-fixture');
   const search = page.getByRole('searchbox', { name: 'Nazwa lub e-mail' });
   const status = page.getByRole('combobox', { name: 'Status' });

@@ -34,7 +34,7 @@ describe('Customers list', () => {
   beforeEach(async () => {
     fetchPage.mockReset();
     vi.stubGlobal('fetch', fetchPage);
-    const client = { token: 'test', init: async () => true, isTokenExpired: () => false };
+    const client = { token: 'test', clearToken: vi.fn(), init: async () => true, isTokenExpired: () => false };
     TestBed.configureTestingModule({ providers: [{ provide: IDENTITY, useValue: client }] });
     await TestBed.inject(Session).initialize();
   });
@@ -97,5 +97,84 @@ describe('Customers list', () => {
     await new Promise(resolve => setTimeout(resolve, 10));
     expect(root.textContent).toContain('Brak uprawnień');
     expect(root.querySelector('li')).toBeNull();
+  });
+
+  const id = '10000000-0000-4000-8000-000000000001';
+  const customers = () => Response.json({
+    items: [{ id, name: 'Demo', status: 'Lead' }], page: 1, pageSize: 20, totalCount: 1,
+  });
+  const contacts = (customerId = id) => Response.json({
+    items: [{ id: '1', customerId, firstName: 'Anna', lastName: 'Test', isActive: true,
+      jobTitle: 'Kierownik', phone: '123', email: 'test@example.test' }],
+    page: 1, pageSize: 20, totalCount: 21,
+  });
+
+  async function openContacts() {
+    render();
+    await visible('Demo');
+    click('Kontakty');
+  }
+
+  it('rejects missing, empty or malformed customer IDs before issuing any request', async () => {
+    const session = TestBed.inject(Session);
+    for (const value of ['', ' ', '00000000-0000-0000-0000-000000000000', id + '&page=2',
+      undefined, null, [id]]) {
+      await expect(session.contacts(value as string, 1, new AbortController().signal)).rejects.toThrow();
+    }
+    expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  it('uses the selected customer, clears contacts on paging and retries the failed page', async () => {
+    fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(contacts())
+      .mockResolvedValueOnce(new Response(null, { status: 500 }))
+      .mockResolvedValueOnce(Response.json({ page: 2, pageSize: 20, totalCount: 21,
+        items: [{ id: '2', customerId: id, firstName: 'Jan', lastName: 'Test', isActive: false }] }));
+    await openContacts();
+    await visible('Anna Test');
+    expect(root.textContent).toContain('Kierownik');
+    expect(root.textContent).toContain('Strona 1 z 2');
+    click('Następna');
+    await visible('Spróbuj ponownie');
+    expect(root.textContent).not.toContain('Anna Test');
+    click('Spróbuj ponownie');
+    await visible('Jan Test');
+    expect(fetchPage.mock.calls.slice(1).map(([url]) => url)).toEqual([1, 2, 2].map(page =>
+      `http://127.0.0.1:4200/api/contacts?customerId=${id}&page=${page}&pageSize=20`));
+  });
+
+  it.each([[401, 'Sesja wygasła'], [403, 'Brak uprawnień do odczytu kontaktów']] as const)(
+    'clears visible contacts on HTTP %i', async (status, message) => {
+      fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(contacts())
+        .mockResolvedValueOnce(new Response(null, { status }));
+      await openContacts();
+      await visible('Anna Test');
+      click('Odśwież');
+      await visible(message);
+      expect(root.querySelector('li')).toBeNull();
+      expect(TestBed.inject(Session).state()).toBe(status === 401 ? 'expired' : 'authenticated');
+    });
+
+  it('discards mismatched rows and distinguishes an empty result on retry', async () => {
+    fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(contacts('another'))
+      .mockResolvedValueOnce(Response.json({ items: [], page: 1, pageSize: 20, totalCount: 0 }));
+    await openContacts();
+    await visible('Spróbuj ponownie');
+    expect(root.textContent).not.toContain('Anna Test');
+    click('Spróbuj ponownie');
+    await visible('nie ma jeszcze kontaktów');
+  });
+
+  it('aborts pending contacts on return and ignores a late 401', async () => {
+    const slow = pendingResponse();
+    fetchPage.mockResolvedValueOnce(customers()).mockReturnValueOnce(slow.promise)
+      .mockResolvedValueOnce(customers());
+    await openContacts();
+    await visible('Pobieranie kontaktów');
+    click('Wróć do klientów');
+    await visible('Dodaj klienta');
+    expect(fetchPage.mock.calls[1][1].signal.aborted).toBe(true);
+    slow.resolve(new Response(null, { status: 401 }));
+    await visible('Demo');
+    expect(TestBed.inject(Session).state()).toBe('authenticated');
   });
 });

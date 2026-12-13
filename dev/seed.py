@@ -43,10 +43,12 @@ elif sys.argv[2] == 'hidden-fixture':
         configuration=dict(label='Disposable probe', readPermission='metadata.fields.read')))
     customer = api('customers', dict(name='Paging 25', status='Inactive', customFields={'probe': 'sample'}))
     print(customer['id'])
-elif sys.argv[2] in ('deny', 'allow', 'writer-fixture', 'field-reader-fixture'):
+elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'writer-fixture', 'field-reader-fixture'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
+    if sys.argv[2] == 'contacts-reader':
+        permissions.append('contacts.read')
     if sys.argv[2] in ('writer-fixture', 'field-reader-fixture'):
         permissions.extend(['customers.create', 'customers.update'])
     if sys.argv[2] == 'field-reader-fixture':
@@ -57,15 +59,27 @@ elif sys.argv[2] == 'paging-fixture':
     for number in range(1, 23):
         api('customers', dict(name=f'Paging {number:02}', status='Active' if number <= 21 else 'Inactive',
                               customFields={}))
+elif sys.argv[2] == 'contacts-fixture':
+    demo = api('customers?search=Demo', None, 'GET')['items'][0]
+    second = api('customers', dict(name='Second Web', status='Active', customFields={}))
+    for number in range(1, 22):
+        api('contacts', dict(customerId=demo['id'], firstName='Anna', lastName=f'Test {number:02}',
+                             email='long.address.for.mobile.layout@example.test', customFields={}))
+    api('contacts', dict(customerId=second['id'], firstName='Jan', lastName='Drugi', customFields={}))
 elif sys.argv[2] == 'isolation-fixture':
     # Only the smoke stack. No token issued by this realm selects the second tenant.
     import subprocess
     import uuid
     other = str(uuid.uuid4())
     api('tenants', dict(id=other, name='Isolation fixture'))
+    foreign = str(uuid.uuid4())
     project = 'web02-' + state.suffix[1:].lower()
     subprocess.run(['docker', 'exec', '-i', project + '-postgres-1', 'psql', '-v', 'ON_ERROR_STOP=1',
                     '-U', 'postgres', '-d', 'web'], check=True, text=True, input=f"""
         INSERT INTO customers.customers ("Id","Name","Status","CustomFields","TenantId","CreatedAt","UpdatedAt")
-        VALUES (gen_random_uuid(),'Foreign fixture','Lead','{{}}','{other}',now(),now());
+        VALUES ('{foreign}','Foreign fixture','Lead','{{}}','{other}',now(),now());
+        INSERT INTO contacts.contacts ("Id","FirstName","LastName","CustomerId","IsActive","Version",
+                                       "CustomFields","TenantId","CreatedAt","UpdatedAt")
+        VALUES (gen_random_uuid(),'Foreign','Contact','{foreign}',true,1,'{{}}','{other}',now(),now());
     """)
+    (state / 'foreign-customer').write_text(foreign)
