@@ -38,13 +38,20 @@ if len(sys.argv) == 2:
     api('memberships', dict(issuer=issuer, subject=reader, displayName='Dev', roleIds=[role['id']]))
     api('customers', dict(name='Demo Web', status='Lead', customFields={}))
     (state / 'role').write_text(role['id'])
-elif sys.argv[2] in ('deny', 'allow', 'writer-fixture'):
+elif sys.argv[2] == 'hidden-fixture':
+    api('custom-field-definitions', dict(entityType='customers.customer', key='probe', type='Text',
+        configuration=dict(label='Disposable probe', readPermission='metadata.fields.read')))
+    customer = api('customers', dict(name='Paging 25', status='Inactive', customFields={'probe': 'sample'}))
+    print(customer['id'])
+elif sys.argv[2] in ('deny', 'allow', 'writer-fixture', 'field-reader-fixture'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
-    if sys.argv[2] == 'writer-fixture':
+    if sys.argv[2] in ('writer-fixture', 'field-reader-fixture'):
         permissions.extend(['customers.create', 'customers.update'])
-    api(path, dict(name='Writer' if sys.argv[2] == 'writer-fixture' else 'Reader',
+    if sys.argv[2] == 'field-reader-fixture':
+        permissions.append('metadata.fields.read')
+    api(path, dict(name='Writer' if 'customers.update' in permissions else 'Reader',
                    expectedVersion=current['version'], permissions=permissions), 'PUT')
 elif sys.argv[2] == 'paging-fixture':
     for number in range(1, 23):

@@ -31,11 +31,13 @@ chromium --user-data-dir="$state/browser" --ignore-certificate-errors-spki-list=
 
 The CI smoke test uses a fresh stack. After the access checks it runs `python3 dev/seed.py "$state" paging-fixture` once. Search for **Paging** (22 results), choose **Aktywny** (21), then **Następna** (Paging 21). Choose **Nieaktywny** to return to page 1 (Paging 22).
 
-On that disposable stack the smoke then opens **Dodaj klienta** and checks that Reader gets 403. The writer-fixture temporarily adds customers.create and customers.update to the generated Directory role. The browser checks an invalid email, creates an inactive Paging 23, opens **Edytuj**, renames it to Paging 24 and verifies the request version and unchanged contact details. The smoke restores Reader in a finally block before logout.
+On that disposable stack the smoke then opens **Dodaj klienta** and checks that Reader gets 403. The writer-fixture temporarily adds customers.create and customers.update to the generated Directory role. The browser checks an invalid email, creates an inactive Paging 23, opens **Edytuj**, and keeps a draft while a second client updates the same record. The browser checks 409, explicit reload, then saves Paging 24 with the fresh version and unchanged contact details.
+
+Last, the disposable stack creates a hidden optional field and a synthetic Paging 25. The browser verifies the editor stays blocked when a role gains field access. A separate direct PUT on this fixture records whether omission loses the value. Run only on a fresh stack because archiving a field retains schema history. The smoke restores Reader in a finally block before logout.
 
 ## Trust boundary
 
-The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Only the fixed same-origin customer request carries a bearer token. The development proxy forwards it to http://127.0.0.1:5080 without following redirects.
+The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Only same-origin customer requests and the fixed /api/metadata/entities/customers.customer check carry a bearer token. The development proxy forwards them to http://127.0.0.1:5080 without following redirects.
 
 The API uses HTTPS metadata and signing keys from https://localhost:8443/realms/web. Both Audience and ValidAudience are opennexus-api. The generated certificate lasts one day. A fixed mapper signs one random test company UUID as tenant_id. The SPA cannot select a company. The tenant creation ID in seed.py is only for Directory provisioning.
 

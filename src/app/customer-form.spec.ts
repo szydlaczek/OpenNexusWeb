@@ -8,6 +8,7 @@ describe('Customer editor', () => {
   const id = '10000000-0000-0000-0000-000000000001';
   const input = { name: 'Firma', email: 'x@y.test', phone: '123', status: 'Inactive' };
   const detail = { id, ...input, version: 7, customFields: {} };
+  const noSchema = () => Response.json({ entityType: 'customers.customer', isSchemaConfigured: false });
   let root: HTMLElement;
   const visible = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
   const click = (text: string) => [...root.querySelectorAll('button')]
@@ -53,7 +54,7 @@ describe('Customer editor', () => {
 
   it.each([[403, 'Brak uprawnień'], [401, 'Sesja wygasła'], [404, 'Nie znaleziono']] as const)(
     'handles PUT %i', async (status, text) => {
-      request.mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(new Response(null, { status }));
+      request.mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(noSchema()).mockResolvedValueOnce(new Response(null, { status }));
       click('Edytuj');
       await visible('Zapisz');
       click('Zapisz');
@@ -69,11 +70,25 @@ describe('Customer editor', () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
+  it.each([true, undefined, null])('blocks redacted or unknown schemas (%j) after detail', async configured => {
+    request.mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(Response.json({
+      entityType: 'customers.customer', isSchemaConfigured: configured, customFields: [],
+    }));
+    click('Edytuj');
+    await visible('Edycja zablokowana');
+    expect(root.textContent).not.toContain('Zapisz');
+    expect(request.mock.calls.slice(1).map(([url]) => url)).toEqual([
+      'http://127.0.0.1:4200/api/customers/' + id,
+      'http://127.0.0.1:4200/api/metadata/entities/customers.customer',
+    ]);
+  });
+
   it('keeps the draft until explicit successful reload, then waits for a new submit', async () => {
-    request.mockResolvedValueOnce(Response.json(detail))
+    request.mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(noSchema())
       .mockResolvedValueOnce(new Response(null, { status: 409 }))
       .mockResolvedValueOnce(new Response(null, { status: 500 }))
       .mockResolvedValueOnce(Response.json({ ...detail, version: 9, name: 'Nowa' }))
+      .mockResolvedValueOnce(noSchema())
       .mockResolvedValueOnce(Response.json(detail));
     click('Edytuj');
     await visible('Zapisz');
@@ -81,7 +96,7 @@ describe('Customer editor', () => {
     click('Zapisz');
     await visible('Wczytaj aktualną wersję');
     expect(request.mock.calls[1][0]).toBe('http://127.0.0.1:4200/api/customers/' + id);
-    expect(JSON.parse(request.mock.calls[2][1].body)).toEqual({ ...input, name: 'Szkic', expectedVersion: 7 });
+    expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ ...input, name: 'Szkic', expectedVersion: 7 });
     expect(root.textContent).not.toContain('Zapisz');
     expect(name().value).toBe('Szkic');
     click('Wczytaj aktualną wersję');
@@ -90,9 +105,9 @@ describe('Customer editor', () => {
     click('Wczytaj aktualną wersję');
     await visible('Zapisz');
     expect(name().value).toBe('Nowa');
-    expect(request.mock.calls.map(([, init]) => init.method ?? 'GET')).toEqual(['GET', 'GET', 'PUT', 'GET', 'GET']);
+    expect(request.mock.calls.map(([, init]) => init.method ?? 'GET')).toEqual(['GET', 'GET', 'GET', 'PUT', 'GET', 'GET', 'GET']);
     click('Zapisz');
     await visible('Zapisano');
-    expect(JSON.parse(request.mock.calls[5][1].body).expectedVersion).toBe(9);
+    expect(JSON.parse(request.mock.calls[7][1].body).expectedVersion).toBe(9);
   });
 });

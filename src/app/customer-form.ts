@@ -117,9 +117,11 @@ export class CustomerForm implements OnInit {
           typeof name !== 'string' || !(email === null || typeof email === 'string') ||
           !(phone === null || typeof phone === 'string') || !['Lead', 'Active', 'Inactive'].includes(status) ||
           [name, email, phone].some(value => /[\r\n]/.test(value))) throw new Error();
-      // PUT replaces writable values even when customFields is omitted.
+      // Check AFTER the detail. Even archived definitions keep isSchemaConfigured true,
+      // so false proves no field could have been hidden at the time of the read.
+      // Any later customer value change invalidates expectedVersion.
       if (!customFields || typeof customFields !== 'object' || Array.isArray(customFields) ||
-          Object.keys(customFields).length) {
+          Object.keys(customFields).length || !await this.session.hasNoCustomerSchema(this.controller.signal)) {
         this.errors.set(['Edycja zablokowana. Nie można bezpiecznie zachować pól dodatkowych.']);
         return;
       }

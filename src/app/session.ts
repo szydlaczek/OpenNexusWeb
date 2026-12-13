@@ -18,9 +18,11 @@ export interface CustomerInput {
   status: CustomerStatus;
 }
 
+const customersPath = '/api/customers';
+
 function customerPath(id: string) {
   if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw new Error('Invalid customer ID');
-  return '/' + id;
+  return customersPath + '/' + id;
 }
 
 export interface CustomerQuery {
@@ -86,13 +88,20 @@ export class Session {
     return this.request(customerPath(id), signal);
   }
 
+  async hasNoCustomerSchema(signal: AbortSignal) {
+    const response = await this.request('/api/metadata/entities/customers.customer', signal);
+    if (response?.status !== 200) return false;
+    const metadata = await response.json();
+    return metadata?.entityType === 'customers.customer' && metadata.isSchemaConfigured === false;
+  }
+
   saveCustomer(input: CustomerInput, edit: { id: string; version: number } | null, signal: AbortSignal) {
     const { name, email, phone, status } = input;
     const body = JSON.stringify({ name, email, phone, status, expectedVersion: edit?.version });
-    return this.request(edit ? customerPath(edit.id) : '', signal, body);
+    return this.request(edit ? customerPath(edit.id) : customersPath, signal, body);
   }
 
-  private async request(suffix: string, signal: AbortSignal, body?: string) {
+  private async request(path: string, signal: AbortSignal, body?: string) {
     const client = this.client;
     if (this.state() !== 'authenticated') return null;
     if (!client?.token || client.isTokenExpired()) {
@@ -101,8 +110,8 @@ export class Session {
     }
     const headers: Record<string, string> = { Authorization: 'Bearer ' + client.token };
     if (body) headers['Content-Type'] = 'application/json';
-    const response = await fetch(origin + '/api/customers' + suffix, {
-      headers, ...(body && { body, method: suffix ? 'PUT' : 'POST' }),
+    const response = await fetch(origin + path, {
+      headers, ...(body && { body, method: path === customersPath ? 'POST' : 'PUT' }),
       redirect: 'error', mode: 'same-origin', cache: 'no-store', signal,
     });
     if (signal.aborted || this.state() !== 'authenticated') return null;
@@ -117,7 +126,7 @@ export class Session {
     const params = new URLSearchParams({ page: String(query.page), pageSize: '20' });
     if (query.search.trim()) params.set('search', query.search.trim());
     if (query.status) params.set('status', query.status);
-    const response = await this.request('?' + params, signal);
+    const response = await this.request(customersPath + '?' + params, signal);
     if (!response) return null;
     if (response.status === 403) return 'denied';
     if (!response.ok) throw new Error('Customers request failed');

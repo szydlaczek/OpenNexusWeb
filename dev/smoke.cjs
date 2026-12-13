@@ -96,17 +96,63 @@ async function check(browser, expiry) {
     await form.getByLabel('E-mail').fill('test@example.test');
     const created = await (await operation('POST', '', 201, 'Zapisz')).json();
     const path = '/' + created.id;
-    const detail = await (await operation('GET', path, 200, 'Edytuj Paging 23')).json();
+    const read = await operation('GET', path, 200, 'Edytuj Paging 23');
+    const detail = await read.json();
+    // Second client on this disposable loopback API only. Never log or persist the token.
+    const local = {
+      headers: { Authorization: await read.request().headerValue('authorization') },
+      maxRedirects: 0,
+    };
     await name.fill('Paging 24');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const other = await page.request.put(endpoint + path, { ...local, data: {
+      name: 'Paging 23B', email: detail.email, phone: detail.phone,
+      status: detail.status, expectedVersion: detail.version,
+    } });
+    assert.equal(other.status(), 200);
+    const stale = await operation('PUT', path, 409, 'Zapisz');
+    assert.equal(stale.request().postDataJSON().expectedVersion, detail.version);
+    await visible('Wczytaj aktualną wersję');
+    assert.equal(await name.inputValue(), 'Paging 24');
+    assert.equal(await form.getByRole('button', { name: 'Zapisz' }).count(), 0);
+    const fresh = await (await operation('GET', path, 200, 'Wczytaj aktualną wersję')).json();
+    assert.equal(fresh.version, detail.version + 1);
+    await form.getByRole('button', { name: 'Zapisz' }).waitFor();
+    assert.equal(await name.inputValue(), 'Paging 23B');
+    console.log('Concurrent update, stale PUT 409, retained draft and explicit reload passed');
+    await name.fill('Paging 24');
     const update = await operation('PUT', path, 200, 'Zapisz');
     assert.deepEqual(update.request().postDataJSON(), {
       name: 'Paging 24', email: 'test@example.test', phone: '123456789',
-      status: 'Inactive', expectedVersion: detail.version,
+      status: 'Inactive', expectedVersion: fresh.version,
     });
-    assert.equal((await update.json()).version, detail.version + 1);
+    assert.equal((await update.json()).version, fresh.version + 1);
     await visible('Paging 24');
     console.log('API validation 400, create 201, detail 200 and versioned update 200 passed at 320px');
+
+    const hiddenId = grant('hidden-fixture').toString().trim();
+    assert.match(hiddenId, /^[a-f0-9-]{36}$/);
+    await Promise.all([customers(200), click('Odśwież')]);
+    const hidden = await (await operation('GET', '/' + hiddenId, 200, 'Edytuj Paging 25')).json();
+    assert.deepEqual(hidden.customFields, {});
+    await visible('Edycja zablokowana');
+    grant('field-reader-fixture');
+    const probeUrl = endpoint + '/' + hiddenId;
+    const revealed = await (await page.request.get(probeUrl, local)).json();
+    assert.equal(revealed.version, hidden.version);
+    assert.deepEqual(revealed.customFields, { probe: 'sample' });
+    assert.equal(await form.getByRole('button', { name: 'Zapisz' }).count(), 0);
+    console.log('Hidden value revealed at unchanged version, editor blocked before and after grant');
+    // Characterize omission on this synthetic row independently of the blocked form.
+    const probe = await page.request.put(probeUrl, { ...local, data: {
+      name: hidden.name, email: hidden.email, phone: hidden.phone,
+      status: hidden.status, expectedVersion: hidden.version,
+    } });
+    assert.equal(probe.status(), 200);
+    const stored = await (await page.request.get(probeUrl, local)).json();
+    assert.equal(stored.version, hidden.version + 1);
+    console.log('Direct PUT after grant, omitted field retained:', Object.hasOwn(stored.customFields, 'probe'));
+    await click('Anuluj');
   } finally {
     grant('allow');
   }
