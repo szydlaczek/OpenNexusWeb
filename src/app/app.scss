@@ -1,0 +1,64 @@
+:host {
+  display: block;
+  width: min(64rem, 92%);
+  margin-inline: auto;
+}
+
+header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding-block: 1.25rem;
+  border-bottom: 1px solid var(--av-border);
+
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    font-weight: 750;
+    font-size: 1.125rem;
+    letter-spacing: -0.04em;
+    color: var(--av-text-strong);
+    text-decoration: none;
+  }
+
+  svg {
+    color: var(--av-primary);
+  }
+}
+
+main {
+  margin-block: clamp(2rem, 9vh, 6rem);
+}
+
+nav {
+  display: flex;
+  gap: 0.25rem;
+  margin-inline-end: auto;
+
+  a {
+    padding: 0.65rem 0.9rem;
+    color: var(--av-text);
+    font-weight: 600;
+    text-decoration: none;
+    border-radius: 0.6rem;
+
+    &:hover {
+      background: var(--av-surface-hover);
+    }
+
+    &.active {
+      color: var(--av-primary);
+      background: var(--av-primary-soft);
+    }
+  }
+}
+
+@media (max-width: 36rem) {
+  nav {
+    order: 1;
+    width: 100%;
+  }
+}

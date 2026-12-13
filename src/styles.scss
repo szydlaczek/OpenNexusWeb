@@ -1,0 +1,13 @@
+@use 'avero-ui/styles/theme';
+
+body {
+  margin: 0;
+  font: 1rem/1.55 system-ui, sans-serif;
+  color: var(--av-text);
+  background: var(--av-background);
+}
+
+a {
+  color: var(--av-primary);
+  text-underline-offset: 0.22em;
+}
