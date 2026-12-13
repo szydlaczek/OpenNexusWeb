@@ -11,7 +11,7 @@ const pin = createHash('sha256').update(cert.publicKey.export({ format: 'der', t
 const grant = mode => execFileSync('python3', ['dev/seed.py', state, mode]);
 
 async function check(browser, expiry) {
-  const page = await browser.newPage({ viewport: { width: 320, height: 640 } });
+  const page = await browser.newPage({ timezoneId: 'Europe/Warsaw', viewport: { width: 320, height: 640 } });
   const click = name => page.getByRole('button', { name, exact: true }).click();
   const visible = text => page.getByText(text).first().waitFor();
   const customers = status => page.waitForResponse(response =>
@@ -145,6 +145,70 @@ async function check(browser, expiry) {
     });
     assert.equal(probe.status(), 200);
     assert.deepEqual(await probe.json(), { items: [], totalCount: 0, page: 1, pageSize: 20 });
+    const calls = { kind: 'Call' };
+    await activities(() => select('Rodzaj', 'Call'), second, 1, calls, 1, ['Second call']);
+    const post = () => page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'POST');
+    const subject = page.getByLabel('Temat (wymagany)');
+    const save = () => click('Zapisz aktywność');
+    await click('Dodaj aktywność');
+    await subject.fill('Quick task');
+    await select('Typ aktywności', 'Task');
+    await select('Stan początkowy', 'InProgress');
+    await page.getByLabel('Opis', { exact: true }).fill('Call back');
+    const deadline = page.locator('input[type=datetime-local]');
+    await deadline.fill('2024-03-31T02:30');
+    await save();
+    await visible('Podaj poprawną datę');
+    await deadline.fill('2024-07-01T12:30');
+    const [noCreate] = await Promise.all([post(), save()]);
+    assert.equal(noCreate.status(), 403);
+    await visible('Brak uprawnień do dodania aktywności');
+    assert.equal(await subject.inputValue(), 'Quick task');
+    const payload = { customerId: second.id, subject: 'Quick task', description: 'Call back',
+      kind: 'Task', status: 'InProgress', dueAt: '2024-07-01T10:30:00.000Z' };
+    assert.deepEqual(noCreate.request().postDataJSON(), payload);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    grant('activities-without-customer');
+    const noLink = await page.request.post(endpoint, {
+      headers: { Authorization: await list.request().headerValue('authorization') },
+      maxRedirects: 0, data: payload,
+    });
+    assert.equal(noLink.status(), 403);
+    console.log('Separate activity create and customer read denials passed');
+
+    grant('activities-writer');
+    const writes = [];
+    const countWrites = request => {
+      if (request.url() === endpoint && request.method() === 'POST') writes.push(request);
+    };
+    page.on('request', countWrites);
+    const [created] = await Promise.all([post(), activities(() =>
+      page.getByRole('button', { name: 'Zapisz aktywność' }).evaluate(button => {
+        button.click();
+        button.click();
+      }), second, 1, calls, 1, ['Second call'])]);
+    assert.equal(created.status(), 201);
+    const record = await created.json();
+    assert.equal(created.headers().location, '/api/activities/' + record.id);
+    assert.deepEqual(created.request().postDataJSON(), payload);
+    assert.equal(Date.parse(record.dueAt), Date.parse(payload.dueAt));
+    await visible('Zapisano aktywność');
+    await activities(() => select('Rodzaj', ''), second, 1, {}, 2, ['Quick task', 'Second call']);
+    page.off('request', countWrites);
+    assert.equal(writes.length, 1);
+    console.log('Single POST, 201 Location, Warsaw to UTC and filtered refresh passed at 320px');
+
+    grant('required-activity-field');
+    await click('Dodaj aktywność');
+    await subject.fill('Note draft');
+    const [invalid] = await Promise.all([post(), save()]);
+    assert.equal(invalid.status(), 400);
+    assert.deepEqual(invalid.request().postDataJSON(), { customerId: second.id, subject: 'Note draft',
+      description: null, dueAt: null, kind: 'Note', status: 'Planned' });
+    await visible('Firma wymaga pól dodatkowych');
+    assert.equal(await subject.inputValue(), 'Note draft');
+    await click('Anuluj dodawanie');
+    console.log('Required activity field 400 and retained note draft passed');
     grant('allow');
     const [denied] = await Promise.all([
       page.waitForResponse(r => r.url().startsWith(endpoint + '?')), click('Odśwież'),

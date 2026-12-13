@@ -44,6 +44,14 @@ interface Page<T> {
 
 export type ActivityKind = 'Note' | 'Task' | 'Call' | 'Meeting';
 export type ActivityStatus = 'Planned' | 'InProgress' | 'Completed' | 'Cancelled';
+export interface QuickActivity {
+  subject: string;
+  kind: 'Note' | 'Task';
+  status: 'Planned' | 'InProgress';
+  description: string | null;
+  dueAt: string | null;
+}
+
 export type ActivityPage = Page<{
   id: string;
   customerId: string | null;
@@ -128,10 +136,23 @@ export class Session {
   saveCustomer(input: CustomerInput, edit: { id: string; version: number } | null, signal: AbortSignal) {
     const { name, email, phone, status } = input;
     const body = JSON.stringify({ name, email, phone, status, expectedVersion: edit?.version });
-    return this.request(edit ? customerPath(edit.id) : customersPath, signal, body);
+    return this.request(edit ? customerPath(edit.id) : customersPath, signal, {
+      body, method: edit ? 'PUT' : 'POST',
+    });
   }
 
-  private async request(path: string, signal: AbortSignal, body?: string) {
+  async createActivity(customerId: string, input: QuickActivity, signal: AbortSignal) {
+    validateCustomerId(customerId);
+    const { subject, kind, status, description, dueAt } = input;
+    if (!['Note', 'Task'].includes(kind) || !['Planned', 'InProgress'].includes(status)) {
+      throw new Error('Invalid initial activity');
+    }
+    return this.request('/api/activities', signal, {
+      method: 'POST', body: JSON.stringify({ customerId, subject, kind, status, description, dueAt }),
+    });
+  }
+
+  private async request(path: string, signal: AbortSignal, write?: { method: 'POST' | 'PUT'; body: string }) {
     const client = this.client;
     if (this.state() !== 'authenticated') return null;
     if (!client?.token || client.isTokenExpired()) {
@@ -139,9 +160,9 @@ export class Session {
       return null;
     }
     const headers: Record<string, string> = { Authorization: 'Bearer ' + client.token };
-    if (body) headers['Content-Type'] = 'application/json';
+    if (write) headers['Content-Type'] = 'application/json';
     const response = await fetch(origin + path, {
-      headers, ...(body && { body, method: path === customersPath ? 'POST' : 'PUT' }),
+      headers, ...write,
       redirect: 'error', mode: 'same-origin', cache: 'no-store', signal,
     });
     if (signal.aborted || this.state() !== 'authenticated') return null;

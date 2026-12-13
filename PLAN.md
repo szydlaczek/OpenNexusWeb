@@ -22,13 +22,13 @@ Open a read-only list from the selected Customers row using `GET /api/contacts`.
 
 On a mobile viewport, open the list, page through it and return. Seed another customer in the same tenant and another tenant. Verify only the selected customer's contacts appear. Keep `customers.read` and revoke `contacts.read` independently to verify 403.
 
-### WEB-07 — Customer activities (In review)
+### WEB-07 — Customer activities (Done, [PR #9](https://github.com/szydlaczek/OpenNexusWeb/pull/9))
 
 Open a separate read-only section from the customer row using `GET /api/activities`. Show due dates when present. Filter by `kind` (Note, Task, Call, Meeting) and `status` (Planned, InProgress, Completed, Cancelled). Reset paging when filters change.
 
 Verify filtering and paging with activities linked directly to the customer. Exclude activities linked only to a contact. Defer a combined timeline across contacts and opportunities until CRM-02 defines the contract. Verify 403 when only `activities.read` is revoked.
 
-### WEB-08 — Quick note or task (planned)
+### WEB-08 — Quick note or task (In review)
 
 Submit a Note or Task via `POST /api/activities` with the selected `customerId` and initial status Planned or InProgress. Validate the subject and timing, display API validation errors (400) and prevent duplicate submissions. Defer general activity editing and deletion.
 
