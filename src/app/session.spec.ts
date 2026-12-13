@@ -47,7 +47,7 @@ describe('Local customer access', () => {
   it('reads only the fixed endpoint and hides results immediately on expiry', async () => {
     history.replaceState(null, '', '/callback');
     await session.initialize();
-    request.mockResolvedValue(Response.json({ items: [{ id: '1', name: 'Example' }] }));
+    request.mockResolvedValue(Response.json({ items: [{ id: '1', name: 'Example', status: 'Lead' }], page: 1, pageSize: 20, totalCount: 1 }));
     const fixture = TestBed.createComponent(Customers);
     fixture.detectChanges();
     await vi.waitFor(() => expect(fixture.nativeElement.textContent).toContain('Example'));

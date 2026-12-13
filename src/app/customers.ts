@@ -1,12 +1,12 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
-import { Session } from './session';
+import { CustomerPage, CustomerQuery, Session } from './session';
 
 @Component({
   selector: 'app-customers',
   imports: [AvButton, AvMessage],
-  styles: 'section { display: grid; justify-items: start; gap: 1rem; overflow-wrap: anywhere }',
+  styleUrl: './customers.scss',
   template: `
     <h1>Klienci</h1>
     <section>
@@ -16,6 +16,20 @@ import { Session } from './session';
         }
         @case ('authenticated') {
           <button avButton variant="secondary" (click)="session.logout()">Wyloguj się</button>
+          <div class="filters">
+            <label>Nazwa lub e-mail
+              <input type="search" maxlength="200" #search
+                (input)="filter(search.value, status.value, 300)" />
+            </label>
+            <label>Status
+              <select #status (change)="filter(search.value, status.value)">
+                <option value="">Wszystkie</option>
+                <option value="Lead">Potencjalny</option>
+                <option value="Active">Aktywny</option>
+                <option value="Inactive">Nieaktywny</option>
+              </select>
+            </label>
+          </div>
           @let result = page();
           @if (result === 'denied') {
             <av-message severity="warn" text="Brak uprawnień do odczytu klientów w tej firmie." />
@@ -23,14 +37,35 @@ import { Session } from './session';
             <av-message severity="error" text="Nie udało się pobrać klientów." />
           } @else if (result === null) {
             <p role="status">Pobieranie klientów…</p>
-          } @else if (!result.length) {
-            <p role="status">Brak klientów.</p>
+          } @else if (!result.totalCount) {
+            <p role="status">{{ query.search || query.status
+              ? 'Brak wyników. Zmień kryteria wyszukiwania.' : 'W tej firmie nie ma jeszcze klientów.' }}</p>
           } @else {
-            <ul aria-label="Pierwszych 20 klientów">
-              @for (customer of result; track customer.id) { <li>{{ customer.name }}</li> }
+            <p role="status">Liczba wyników: {{ result.totalCount }} · Strona {{ result.page }} z {{ pages(result) }}</p>
+            <ul aria-label="Klienci">
+              @for (customer of result.items; track customer.id) {
+                <li>
+                  <div><strong>{{ customer.name }}</strong>
+                    @if (customer.email) { <div>{{ customer.email }}</div> }
+                  </div>
+                  <span>{{ labels[customer.status] }}</span>
+                </li>
+              }
             </ul>
+            @if (pages(result) > 1) {
+              <nav aria-label="Strony klientów">
+                <button avButton variant="secondary" [disabled]="result.page === 1"
+                  (click)="load(result.page - 1)">Poprzednia</button>
+                <button avButton [disabled]="result.page >= pages(result)"
+                  (click)="load(result.page + 1)">Następna</button>
+              </nav>
+            }
           }
-          @if (result !== null) { <button avButton (click)="load()">Odśwież</button> }
+          @if (result !== null) {
+            <button avButton variant="secondary" (click)="load()">
+              {{ result === 'error' ? 'Spróbuj ponownie' : 'Odśwież' }}
+            </button>
+          }
         }
         @default {
           @switch (session.state()) {
@@ -50,20 +85,43 @@ import { Session } from './session';
 })
 export class Customers {
   protected readonly session = inject(Session);
-  protected readonly page = signal<Awaited<ReturnType<Session['customers']>> | 'error'>(null);
-  private readonly request = new AbortController();
+  protected readonly page = signal<CustomerPage | 'denied' | 'error' | null>(null);
+  protected readonly labels = { Lead: 'Potencjalny', Active: 'Aktywny', Inactive: 'Nieaktywny' };
+  protected query: CustomerQuery = { page: 1, search: '', status: '' };
+  private request?: AbortController;
+  private timer?: ReturnType<typeof setTimeout>;
 
   constructor() {
-    inject(DestroyRef).onDestroy(() => this.request.abort());
+    inject(DestroyRef).onDestroy(() => this.cancel());
     if (this.session.state() === 'authenticated') void this.load();
   }
 
-  protected async load() {
+  protected pages(result: CustomerPage) {
+    return Math.ceil(result.totalCount / result.pageSize);
+  }
+
+  private cancel() {
+    clearTimeout(this.timer);
+    this.request?.abort();
     this.page.set(null);
+  }
+
+  protected filter(search: string, status: string, delay = 0) {
+    if (status !== '' && status !== 'Lead' && status !== 'Active' && status !== 'Inactive') return;
+    this.cancel();
+    this.query = { search: search.trim(), status, page: 1 };
+    this.timer = setTimeout(() => this.load(), delay);
+  }
+
+  protected async load(page = this.query.page) {
+    this.cancel();
+    this.query = { ...this.query, page };
+    const request = this.request = new AbortController();
     try {
-      this.page.set(await this.session.customers(this.request.signal));
+      const result = await this.session.customers(this.query, request.signal);
+      if (!request.signal.aborted) this.page.set(result);
     } catch {
-      if (!this.request.signal.aborted) this.page.set('error');
+      if (!request.signal.aborted) this.page.set('error');
     }
   }
 }

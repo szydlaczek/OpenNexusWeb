@@ -10,6 +10,19 @@ export const IDENTITY = new InjectionToken<Keycloak | null>('Local Keycloak', {
 
 type State = 'unconfigured' | 'anonymous' | 'authenticated' | 'expired' | 'failed';
 
+export type CustomerStatus = 'Lead' | 'Active' | 'Inactive';
+export interface CustomerQuery {
+  page: number;
+  search: string;
+  status: CustomerStatus | '';
+}
+export interface CustomerPage {
+  items: { id: string; name: string; email: string | null; status: CustomerStatus }[];
+  page: number;
+  pageSize: number;
+  totalCount: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class Session {
   private readonly client = inject(IDENTITY);
@@ -57,14 +70,17 @@ export class Session {
     void this.client?.clearToken();
   }
 
-  async customers(signal: AbortSignal) {
+  async customers(query: CustomerQuery, signal: AbortSignal): Promise<CustomerPage | 'denied' | null> {
     const client = this.client;
     if (this.state() !== 'authenticated') return null;
     if (!client?.token || client.isTokenExpired()) {
       this.expire();
       return null;
     }
-    const response = await fetch(origin + '/api/customers?page=1&pageSize=20', {
+    const params = new URLSearchParams({ page: String(query.page), pageSize: '20' });
+    if (query.search.trim()) params.set('search', query.search.trim());
+    if (query.status) params.set('status', query.status);
+    const response = await fetch(origin + '/api/customers?' + params, {
       headers: { Authorization: 'Bearer ' + client.token },
       redirect: 'error', mode: 'same-origin', cache: 'no-store', signal,
     });
@@ -75,7 +91,12 @@ export class Session {
     }
     if (response.status === 403) return 'denied';
     if (!response.ok) throw new Error('Customers request failed');
-    const page: { items: { id: string; name: string }[] } = await response.json();
-    return page.items.map(({ id, name }) => ({ id, name }));
+    const page: CustomerPage = await response.json();
+    if (signal.aborted || this.state() !== 'authenticated') return null;
+    if (!Array.isArray(page.items) || page.page !== query.page || page.pageSize !== 20 ||
+        !Number.isInteger(page.totalCount) || page.totalCount < 0) {
+      throw new Error('Invalid customer page');
+    }
+    return page;
   }
 }

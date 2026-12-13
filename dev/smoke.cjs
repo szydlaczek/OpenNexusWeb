@@ -42,11 +42,34 @@ async function check(browser, expiry) {
   try {
     await Promise.all([customers(403), click('Odśwież')]);
     await visible('Brak uprawnień');
+    assert.equal(await page.locator('li').count(), 0);
   } finally {
     grant('allow');
   }
   await Promise.all([customers(200), click('Odśwież')]);
   await visible('Demo Web');
+  grant('paging-fixture');
+  const search = page.getByRole('searchbox', { name: 'Nazwa lub e-mail' });
+  const status = page.getByRole('combobox', { name: 'Status' });
+  async function verifyPage(action, number, filter, count, name) {
+    const [response] = await Promise.all([customers(200), action()]);
+    const params = new URL(response.url()).searchParams;
+    assert.equal(params.get('search'), 'Paging');
+    assert.equal(params.get('status'), filter);
+    assert.equal(params.get('page'), String(number));
+    const result = await response.json();
+    assert.equal(result.totalCount, count);
+    assert.equal(result.page, number);
+    await visible('Liczba wyników: ' + count + ' · Strona ' + number);
+    await visible(name);
+    assert.equal(await page.locator('li').count(), result.items.length);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  }
+  await verifyPage(() => search.fill('Paging'), 1, null, 22, 'Paging 01');
+  await verifyPage(() => status.selectOption('Active'), 1, 'Active', 21, 'Paging 01');
+  await verifyPage(() => click('Następna'), 2, 'Active', 21, 'Paging 21');
+  await verifyPage(() => status.selectOption('Inactive'), 1, 'Inactive', 1, 'Paging 22');
+  console.log('Search, filtered totals, second page and status reset passed at 320px');
   await Promise.all([
     page.waitForResponse(r => r.url() === 'https://localhost:8443/realms/web/protocol/openid-connect/logout'
       && r.request().method() === 'POST' && r.status() === 302),
@@ -60,8 +83,8 @@ async function check(browser, expiry) {
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-certificate-errors-spki-list=' + pin] });
   try {
-    await check(browser, false);
     await check(browser, true);
+    await check(browser, false);
   } finally {
     await browser.close();
   }
