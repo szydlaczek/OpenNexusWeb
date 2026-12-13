@@ -4,7 +4,7 @@ OpenNexusWeb is the Angular frontend for [OpenNexusApi](https://github.com/szydl
 
 ## Run locally
 
-WEB-01 provides a responsive Polish CRM shell with standalone Angular routing and an Avero UI theme switch. It runs without a backend. The Customers screen explains when data will be available. Sign-in and customer workflows are planned in [PLAN.md](PLAN.md).
+OpenNexusWeb uses standalone Angular routes and an Avero UI theme switch. The shell runs without a backend. For email sign-in and a real first page of customers, see [the local Keycloak setup](dev/README.md).
 
 Use Node.js 24.15.0 or later in the 24.x series (tested with 24.22.3) and npm 11. From the repository root, run
 
@@ -13,7 +13,7 @@ npm ci
 npm start
 ```
 
-Open [localhost:4200](http://localhost:4200/). At a width of 320 CSS pixels, check that the page fits without horizontal scrolling. Follow **Przejdź do klientów** to `/customers`, check the API notice, then use **Strona główna** to return and **Klienci** to reopen the screen. Toggle **Tryb ciemny** twice and verify that the colors change and return to the light theme.
+Open [127.0.0.1:4200](http://127.0.0.1:4200/). At a width of 320 CSS pixels, check that the page fits without horizontal scrolling. Follow **Przejdź do klientów** to `/customers`, check the sign-in prompt, then use **Strona główna** to return and **Klienci** to reopen the screen. Toggle **Tryb ciemny** twice and verify that the colors change and return to the light theme.
 
 ## Verify the workspace
 

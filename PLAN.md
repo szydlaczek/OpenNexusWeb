@@ -4,8 +4,8 @@ The first milestone is an authenticated Customers workflow backed by OpenNexusAp
 
 | ID | Status | Deliverable | Acceptance |
 | --- | --- | --- | --- |
-| WEB-01 | In review | Angular workspace with standalone routing, SCSS, a small responsive shell, and `avero-ui` from npm. Start with the verified `avero-ui@0.0.1`; check its peer dependencies against the chosen Angular version and commit the npm lockfile. | A clean checkout passes `npm ci`, the production build, and the first component tests. The shell renders an actual Avero component and is usable at mobile width. |
-| WEB-02 | Planned | API configuration and sign-in using an external OIDC provider supported by the backend. Confirm the provider, development origins, and how the signed access token receives tenant context before wiring real sign-in. | A real signed-in user can reach the API and use an allowed tenant. Expired sessions and denied access are handled visibly. No secrets or long-lived tokens are committed, and the frontend does not choose tenant scope using arbitrary headers or request bodies. |
+| WEB-01 | Done ([PR #2](https://github.com/szydlaczek/OpenNexusWeb/pull/2)) | Angular workspace with standalone routing, SCSS, a small responsive shell, and `avero-ui` from npm. Start with the verified `avero-ui@0.0.1`; check its peer dependencies against the chosen Angular version and commit the npm lockfile. | A clean checkout passes `npm ci`, the production build, and the first component tests. The shell renders an actual Avero component and is usable at mobile width. |
+| WEB-02 | In review | API configuration and sign-in using an external OIDC provider supported by the backend. Confirm the provider, development origins, and how the signed access token receives tenant context before wiring real sign-in. | A real signed-in user can reach the API and use an allowed tenant. Expired sessions and denied access are handled visibly. No secrets or long-lived tokens are committed, and the frontend does not choose tenant scope using arbitrary headers or request bodies. |
 | WEB-03 | Planned | Customers list using server-side search, status filtering and pagination through `GET /api/customers`. Verify parameter names and response shapes against the backend contract. | Search uses the real API, resets pagination when filters change, and ignores superseded responses. Loading, no results, and errors each have a visible state. |
 | WEB-04 | Planned | Customer create and edit forms using `POST /api/customers`, `GET /api/customers/{id}`, and `PUT /api/customers/{id}`. | API validation errors appear on the form. Updates use the version read from the API; HTTP 409 offers a reload without silently overwriting the record. Do not send unsupported or hidden custom fields on edit. |
 | WEB-05 | Planned | Verify and document the first end-to-end slice, then choose the next screen. | CI builds and tests from the lockfile. A smoke test against the development API verifies sign-in, listing, creation, and editing. Record how to reproduce it and any remaining gaps. |
@@ -17,6 +17,12 @@ The first milestone is an authenticated Customers workflow backed by OpenNexusAp
 - `npm run build -- --configuration production` passed (246.42 kB initial bundle). `npm test -- --watch=false` passed all three component tests for fallback routing, navigation and theme switching.
 - With `npm start`, Chromium 156 passed the [manual checks](README.md#run-locally) at 320×568, 375×667 and 1280×800. Both routes fit without horizontal scrolling and the console showed no errors.
 - The Frontend workflow runs the clean install, production build and component tests on pull requests to `main`. See [README.md](README.md) for local checks.
+
+## WEB-02 verification
+
+- [Local setup and smoke steps](dev/README.md) use Keycloak JS 26.2.5, a public SPA with PKCE, the HTTPS issuer and Directory on [OpenNexusApi 2f93dcc](https://github.com/szydlaczek/OpenNexusApi/commit/2f93dcc32d4827d8045b41e80f0706b98992bfb2). WEB-03 owns filtering and pagination.
+- Clean npm install, production build (287.67 kB initial) and 10 tests passed. Chromium 156 at 320 px followed the home link, signed in by email and displayed only the permitted customer with a second tenant fixture in PostgreSQL. Anonymous GET returned 401. Removing customers.read gave 403 on refresh and restoring it gave 200. POST logout returned to sign-in. Advancing the browser clock six minutes hid the list and displayed expiry.
+- The smoke used local single-layer exports of the specified Docker images to fit the runner disk. Repeat the documented setup with the original image layers before merge.
 
 ## Development rules
 

@@ -9,7 +9,7 @@ import { RouterLink } from '@angular/router';
       <div>
         <strong>Panel CRM</strong>
         <h1>Witaj w OpenNexus</h1>
-        <p>Tutaj znajdziesz bazę klientów swojej firmy. Zobacz podgląd sekcji przed podłączeniem danych.</p>
+        <p>Tutaj znajdziesz bazę klientów swojej firmy. Zaloguj się w sekcji Klienci, aby wyświetlić dane.</p>
         <a routerLink="/customers">Przejdź do klientów <span aria-hidden="true">→</span></a>
       </div>
       <svg viewBox="0 0 240 200" aria-hidden="true" fill="var(--av-surface)" stroke="currentColor">
