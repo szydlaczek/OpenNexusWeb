@@ -1,11 +1,12 @@
 import { Component, DestroyRef, inject, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
+import { CustomerForm } from './customer-form';
 import { CustomerPage, CustomerQuery, Session } from './session';
 
 @Component({
   selector: 'app-customers',
-  imports: [AvButton, AvMessage],
+  imports: [AvButton, AvMessage, CustomerForm],
   styleUrl: './customers.scss',
   template: `
     <h1>Klienci</h1>
@@ -16,55 +17,63 @@ import { CustomerPage, CustomerQuery, Session } from './session';
         }
         @case ('authenticated') {
           <button avButton variant="secondary" (click)="session.logout()">Wyloguj się</button>
-          <div class="filters">
-            <label>Nazwa lub e-mail
-              <input type="search" maxlength="200" #search
-                (input)="filter(search.value, status.value, 300)" />
-            </label>
-            <label>Status
-              <select #status (change)="filter(search.value, status.value)">
-                <option value="">Wszystkie</option>
-                <option value="Lead">Potencjalny</option>
-                <option value="Active">Aktywny</option>
-                <option value="Inactive">Nieaktywny</option>
-              </select>
-            </label>
-          </div>
-          @let result = page();
-          @if (result === 'denied') {
-            <av-message severity="warn" text="Brak uprawnień do odczytu klientów w tej firmie." />
-          } @else if (result === 'error') {
-            <av-message severity="error" text="Nie udało się pobrać klientów." />
-          } @else if (result === null) {
-            <p role="status">Pobieranie klientów…</p>
-          } @else if (!result.totalCount) {
-            <p role="status">{{ query.search || query.status
-              ? 'Brak wyników. Zmień kryteria wyszukiwania.' : 'W tej firmie nie ma jeszcze klientów.' }}</p>
+          @if (editor(); as selection) {
+            <app-customer-form [id]="selection.id" (closed)="close($event)" />
           } @else {
-            <p role="status">Liczba wyników: {{ result.totalCount }} · Strona {{ result.page }} z {{ pages(result) }}</p>
-            <ul aria-label="Klienci">
-              @for (customer of result.items; track customer.id) {
-                <li>
-                  <div><strong>{{ customer.name }}</strong>
-                    @if (customer.email) { <div>{{ customer.email }}</div> }
-                  </div>
-                  <span>{{ labels[customer.status] }}</span>
-                </li>
+            <button avButton (click)="open(null)">Dodaj klienta</button>
+            @if (saved()) { <p role="status">Zapisano dane klienta.</p> }
+            <div class="filters">
+              <label>Nazwa lub e-mail
+                <input type="search" maxlength="200" [value]="query.search" #search
+                  (input)="filter(search.value, status.value, 300)" />
+              </label>
+              <label>Status
+                <select [value]="query.status" #status (change)="filter(search.value, status.value)">
+                  <option value="">Wszystkie</option>
+                  <option value="Lead">Potencjalny</option>
+                  <option value="Active">Aktywny</option>
+                  <option value="Inactive">Nieaktywny</option>
+                </select>
+              </label>
+            </div>
+            @let result = page();
+            @if (result === 'denied') {
+              <av-message severity="warn" text="Brak uprawnień do odczytu klientów w tej firmie." />
+            } @else if (result === 'error') {
+              <av-message severity="error" text="Nie udało się pobrać klientów." />
+            } @else if (result === null) {
+              <p role="status">Pobieranie klientów…</p>
+            } @else if (!result.totalCount) {
+              <p role="status">{{ query.search || query.status
+                ? 'Brak wyników. Zmień kryteria wyszukiwania.' : 'W tej firmie nie ma jeszcze klientów.' }}</p>
+            } @else {
+              <p role="status">Liczba wyników: {{ result.totalCount }} · Strona {{ result.page }} z {{ pages(result) }}</p>
+              <ul aria-label="Klienci">
+                @for (customer of result.items; track customer.id) {
+                  <li>
+                    <div><strong>{{ customer.name }}</strong>
+                      @if (customer.email) { <div>{{ customer.email }}</div> }
+                    </div>
+                    <span>{{ labels[customer.status] }}</span>
+                    <button avButton variant="secondary" [attr.aria-label]="'Edytuj ' + customer.name"
+                      (click)="open(customer.id)">Edytuj</button>
+                  </li>
+                }
+              </ul>
+              @if (pages(result) > 1) {
+                <nav aria-label="Strony klientów">
+                  <button avButton variant="secondary" [disabled]="result.page === 1"
+                    (click)="load(result.page - 1)">Poprzednia</button>
+                  <button avButton [disabled]="result.page >= pages(result)"
+                    (click)="load(result.page + 1)">Następna</button>
+                </nav>
               }
-            </ul>
-            @if (pages(result) > 1) {
-              <nav aria-label="Strony klientów">
-                <button avButton variant="secondary" [disabled]="result.page === 1"
-                  (click)="load(result.page - 1)">Poprzednia</button>
-                <button avButton [disabled]="result.page >= pages(result)"
-                  (click)="load(result.page + 1)">Następna</button>
-              </nav>
             }
-          }
-          @if (result !== null) {
-            <button avButton variant="secondary" (click)="load()">
-              {{ result === 'error' ? 'Spróbuj ponownie' : 'Odśwież' }}
-            </button>
+            @if (result !== null) {
+              <button avButton variant="secondary" (click)="load()">
+                {{ result === 'error' ? 'Spróbuj ponownie' : 'Odśwież' }}
+              </button>
+            }
           }
         }
         @default {
@@ -90,6 +99,21 @@ export class Customers {
   protected query: CustomerQuery = { page: 1, search: '', status: '' };
   private request?: AbortController;
   private timer?: ReturnType<typeof setTimeout>;
+
+  protected readonly editor = signal<{ id: string | null } | null>(null);
+  protected readonly saved = signal(false);
+
+  protected open(id: string | null) {
+    this.cancel();
+    this.saved.set(false);
+    this.editor.set({ id });
+  }
+
+  protected close(saved: boolean) {
+    this.editor.set(null);
+    this.saved.set(saved);
+    void this.load();
+  }
 
   constructor() {
     inject(DestroyRef).onDestroy(() => this.cancel());
