@@ -270,6 +270,7 @@ async function check(browser, expiry) {
     await form.getByLabel('E-mail').fill('test@example.test');
     const created = await (await operation('POST', '', 201, 'Zapisz')).json();
     const path = '/' + created.id;
+    const basicPath = path + '/basic-details';
     const read = await operation('GET', path, 200, 'Edytuj Paging 23');
     const detail = await read.json();
     // Second client on this disposable loopback API only. Never log or persist the token.
@@ -279,12 +280,12 @@ async function check(browser, expiry) {
     };
     await name.fill('Paging 24');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
-    const other = await page.request.put(endpoint + path, { ...local, data: {
+    const other = await page.request.put(endpoint + basicPath, { ...local, data: {
       name: 'Paging 23B', email: detail.email, phone: detail.phone,
       status: detail.status, expectedVersion: detail.version,
     } });
     assert.equal(other.status(), 200);
-    const stale = await operation('PUT', path, 409, 'Zapisz');
+    const stale = await operation('PUT', basicPath, 409, 'Zapisz');
     assert.equal(stale.request().postDataJSON().expectedVersion, detail.version);
     await visible('Wczytaj aktualną wersję');
     assert.equal(await name.inputValue(), 'Paging 24');
@@ -295,7 +296,7 @@ async function check(browser, expiry) {
     assert.equal(await name.inputValue(), 'Paging 23B');
     console.log('Concurrent update, stale PUT 409, retained draft and explicit reload passed');
     await name.fill('Paging 24');
-    const update = await operation('PUT', path, 200, 'Zapisz');
+    const update = await operation('PUT', basicPath, 200, 'Zapisz');
     assert.deepEqual(update.request().postDataJSON(), {
       name: 'Paging 24', email: 'test@example.test', phone: '123456789',
       status: 'Inactive', expectedVersion: fresh.version,
@@ -307,26 +308,57 @@ async function check(browser, expiry) {
     const hiddenId = grant('hidden-fixture').toString().trim();
     assert.match(hiddenId, /^[a-f0-9-]{36}$/);
     await Promise.all([customers(200), click('Odśwież')]);
-    const hidden = await (await operation('GET', '/' + hiddenId, 200, 'Edytuj Paging 25')).json();
-    assert.deepEqual(hidden.customFields, {});
-    await visible('Edycja zablokowana');
+    const fixturePath = '/' + hiddenId;
+    const basic = fixturePath + '/basic-details';
+    const redacted = { visible: 'visible-value' };
+    const both = { ...redacted, probe: 'restricted-value' };
+    async function readFixture() {
+      const result = await page.request.get(endpoint + fixturePath, local);
+      assert.equal(result.status(), 200);
+      return result.json();
+    }
+    const hidden = await (await operation('GET', fixturePath, 200, 'Edytuj Paging 25')).json();
+    assert.deepEqual(hidden.customFields, redacted);
+    await name.fill('Paging 26');
+    assert.ok(!(await form.innerText()).includes(redacted.visible));
     grant('field-reader-fixture');
-    const probeUrl = endpoint + '/' + hiddenId;
-    const revealed = await (await page.request.get(probeUrl, local)).json();
+    const revealed = await readFixture();
     assert.equal(revealed.version, hidden.version);
-    assert.deepEqual(revealed.customFields, { probe: 'sample' });
-    assert.equal(await form.getByRole('button', { name: 'Zapisz' }).count(), 0);
-    console.log('Hidden value revealed at unchanged version, editor blocked before and after grant');
-    // Characterize omission on this synthetic row independently of the blocked form.
-    const probe = await page.request.put(probeUrl, { ...local, data: {
-      name: hidden.name, email: hidden.email, phone: hidden.phone,
-      status: hidden.status, expectedVersion: hidden.version,
-    } });
-    assert.equal(probe.status(), 200);
-    const stored = await (await page.request.get(probeUrl, local)).json();
-    assert.equal(stored.version, hidden.version + 1);
-    console.log('Direct PUT after grant, omitted field retained:', Object.hasOwn(stored.customFields, 'probe'));
-    await click('Anuluj');
+    assert.deepEqual(revealed.customFields, both);
+    const saved = await operation('PUT', basic, 200, 'Zapisz');
+    const payload = saved.request().postDataJSON();
+    assert.deepEqual(payload, {
+      name: 'Paging 26', email: null, phone: null, status: 'Inactive', expectedVersion: hidden.version,
+    });
+    assert.deepEqual((await saved.json()).customFields, both);
+    const winner = await readFixture();
+    assert.equal(winner.version, hidden.version + 1);
+    assert.equal(winner.name, 'Paging 26');
+    assert.deepEqual(winner.customFields, both);
+    const conflict = await page.request.put(endpoint + basic, {
+      ...local, data: { ...payload, name: 'Stale edit' },
+    });
+    assert.equal(conflict.status(), 409);
+    assert.deepEqual(await readFixture(), winner);
+
+    // Revoke field access after the next detail GET. The PUT result must reflect current access.
+    const reopened = await (await operation('GET', fixturePath, 200, 'Edytuj Paging 26')).json();
+    assert.deepEqual(reopened.customFields, both);
+    await name.fill('Paging 27');
+    assert.ok(!(await form.innerText()).includes(both.probe));
+    grant('writer-fixture');
+    const restricted = await readFixture();
+    assert.equal(restricted.version, winner.version);
+    assert.deepEqual(restricted.customFields, redacted);
+    const edited = await (await operation('PUT', basic, 200, 'Zapisz')).json();
+    assert.deepEqual(edited.customFields, redacted);
+    await visible('Paging 27');
+    grant('field-reader-fixture');
+    const stored = await readFixture();
+    assert.equal(stored.name, 'Paging 27');
+    assert.equal(stored.version, winner.version + 1);
+    assert.deepEqual(stored.customFields, both);
+    console.log('Basic edits preserved both fields across grant and revocation, redacted PUT and stale 409 passed');
   } finally {
     grant('allow');
   }

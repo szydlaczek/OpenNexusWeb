@@ -8,7 +8,12 @@ describe('Customer editor', () => {
   const id = '10000000-0000-0000-0000-000000000001';
   const input = { name: 'Firma', email: 'x@y.test', phone: '123', status: 'Inactive' };
   const detail = { id, ...input, version: 7, customFields: {} };
-  const noSchema = () => Response.json({ entityType: 'customers.customer', isSchemaConfigured: false });
+  const operation = {
+    key: 'update-basic-details', httpMethod: 'PUT', route: '/api/customers/{id}/basic-details',
+    isGranted: true, expectedVersionLocation: 'body.expectedVersion',
+  };
+  const capabilities = () => Response.json({ entityType: 'customers.customer', operations: [operation] });
+  const url = 'http://127.0.0.1:4200/api/customers/' + id;
   let root: HTMLElement;
   const visible = (text: string) => vi.waitFor(() => expect(root.textContent).toContain(text));
   const click = (text: string) => [...root.querySelectorAll('button')]
@@ -52,43 +57,53 @@ describe('Customer editor', () => {
     expect(JSON.parse(init.body)).toEqual({ name: 'Firma', email: null, phone: null, status: 'Lead' });
   });
 
-  it.each([[403, 'Brak uprawnień'], [401, 'Sesja wygasła'], [404, 'Nie znaleziono']] as const)(
-    'handles PUT %i', async (status, text) => {
-      request.mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(noSchema()).mockResolvedValueOnce(new Response(null, { status }));
-      click('Edytuj');
-      await visible('Zapisz');
-      click('Zapisz');
-      await visible(text);
-      if (status === 401) expect(root.querySelector('form')).toBeNull();
-    });
-
-  it.each([{ note: 'present' }, null, undefined, []])('blocks unsafe custom fields %j', async customFields => {
-    request.mockResolvedValueOnce(Response.json({ ...detail, customFields }));
+  it.each([
+    [400, 'Sprawdź dane klienta'], [403, 'Brak uprawnień'], [401, 'Sesja wygasła'],
+    [404, 'Szkic pozostał'], [405, 'Szkic pozostał'], [500, 'Nie udało się potwierdzić'],
+    [0, 'Nie udało się potwierdzić'],
+  ] as const)('handles PUT failure %i without full update or duplicate submission', async (status, text) => {
+    request.mockResolvedValueOnce(Response.json({ ...detail, customFields: { note: 'private-value' } }))
+      .mockResolvedValueOnce(capabilities());
+    if (status) request.mockResolvedValueOnce(new Response(null, { status }));
+    else request.mockRejectedValueOnce(new TypeError('offline'));
     click('Edytuj');
-    await visible('Edycja zablokowana');
-    expect(root.textContent).not.toContain('Zapisz');
-    expect(request).toHaveBeenCalledTimes(2);
+    await visible('Zapisz');
+    expect(root.innerHTML).not.toContain('private-value');
+    type('Szkic');
+    click('Zapisz');
+    click('Zapisz');
+    await visible(text);
+    if (status === 401) expect(root.querySelector('form')).toBeNull();
+    else expect(name().value).toBe('Szkic');
+    expect(request.mock.calls.map(([path]) => path).slice(1)).toEqual([
+      url, 'http://127.0.0.1:4200/api/metadata/entities/customers.customer/operations', url + '/basic-details',
+    ]);
+    const init = request.mock.calls[3][1];
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body)).toEqual({ ...input, name: 'Szkic', expectedVersion: 7 });
   });
 
-  it.each([true, undefined, null])('blocks redacted or unknown schemas (%j) after detail', async configured => {
+  it.each([
+    [{ ...operation, key: 'update' }, 'Bezpieczna edycja'],
+    [{ ...operation, route: '/api/customers/{id}' }, 'Bezpieczna edycja'],
+    [{ ...operation, isGranted: false }, 'Brak uprawnień'],
+    [null, 'Bezpieczna edycja'],
+  ] as const)('requires a granted basic edit operation (%j)', async (item, text) => {
     request.mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(Response.json({
-      entityType: 'customers.customer', isSchemaConfigured: configured, customFields: [],
+      entityType: 'customers.customer', operations: [item],
     }));
     click('Edytuj');
-    await visible('Edycja zablokowana');
+    await visible(text);
     expect(root.textContent).not.toContain('Zapisz');
-    expect(request.mock.calls.slice(1).map(([url]) => url)).toEqual([
-      'http://127.0.0.1:4200/api/customers/' + id,
-      'http://127.0.0.1:4200/api/metadata/entities/customers.customer',
-    ]);
+    expect(request).toHaveBeenCalledTimes(3);
   });
 
   it('keeps the draft until explicit successful reload, then waits for a new submit', async () => {
-    request.mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(noSchema())
+    request.mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(capabilities())
       .mockResolvedValueOnce(new Response(null, { status: 409 }))
       .mockResolvedValueOnce(new Response(null, { status: 500 }))
       .mockResolvedValueOnce(Response.json({ ...detail, version: 9, name: 'Nowa' }))
-      .mockResolvedValueOnce(noSchema())
+      .mockResolvedValueOnce(capabilities())
       .mockResolvedValueOnce(Response.json(detail));
     click('Edytuj');
     await visible('Zapisz');
