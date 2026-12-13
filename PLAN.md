@@ -1,0 +1,24 @@
+# OpenNexusWeb development plan
+
+The first milestone is an authenticated Customers workflow backed by OpenNexusApi. Keep this plan in the frontend repository and use the [backend roadmap](https://github.com/szydlaczek/OpenNexusApi/blob/main/ROADMAP.md) for backend priorities and contracts.
+
+| ID | Status | Deliverable | Acceptance |
+| --- | --- | --- | --- |
+| WEB-01 | Planned | Angular workspace with standalone routing, SCSS, a small responsive shell, and `avero-ui` from npm. Start with the verified `avero-ui@0.0.1`; check its peer dependencies against the chosen Angular version and commit the npm lockfile. | A clean checkout passes `npm ci`, the production build, and the first component tests. The shell renders an actual Avero component and is usable at mobile width. |
+| WEB-02 | Planned | API configuration and sign-in using an external OIDC provider supported by the backend. Confirm the provider, development origins, and how the signed access token receives tenant context before wiring real sign-in. | A real signed-in user can reach the API and use an allowed tenant. Expired sessions and denied access are handled visibly. No secrets or long-lived tokens are committed, and the frontend does not choose tenant scope using arbitrary headers or request bodies. |
+| WEB-03 | Planned | Customers list using server-side search, status filtering and pagination through `GET /api/customers`. Verify parameter names and response shapes against the backend contract. | Search uses the real API, resets pagination when filters change, and ignores superseded responses. Loading, no results, and errors each have a visible state. |
+| WEB-04 | Planned | Customer create and edit forms using `POST /api/customers`, `GET /api/customers/{id}`, and `PUT /api/customers/{id}`. | API validation errors appear on the form. Updates use the version read from the API; HTTP 409 offers a reload without silently overwriting the record. Do not send unsupported or hidden custom fields on edit. |
+| WEB-05 | Planned | Verify and document the first end-to-end slice, then choose the next screen. | CI builds and tests from the lockfile. A smoke test against the development API verifies sign-in, listing, creation, and editing. Record how to reproduce it and any remaining gaps. |
+
+## Development rules
+
+- Keep features in small pull requests. Update this plan with the actual status and test evidence in the change it tracks.
+- Prefer the npm package's public exports. Do not vendor Avero UI source or copy its documentation playground.
+- Use API contracts and server-side authorization as the source of truth. Use mock data for tests or clearly labeled demos, not as the production data source.
+- Defer deletion, configurable Custom Fields UI, Contacts, Activities, and Sales until the first Customers workflow is verified.
+
+## Sources
+
+- [OpenNexusApi Customers examples](https://github.com/szydlaczek/OpenNexusApi/blob/main/api/src/Host/OpenNexusApi/OpenNexusApi.http)
+- [Avero UI on npm](https://www.npmjs.com/package/avero-ui)
+- [Avero UI code and component guidance](https://github.com/szydlaczek/AveroNg)
