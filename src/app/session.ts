@@ -126,17 +126,14 @@ export class Session {
     return this.request(customerPath(id), signal);
   }
 
-  async hasNoCustomerSchema(signal: AbortSignal) {
-    const response = await this.request('/api/metadata/entities/customers.customer', signal);
-    if (response?.status !== 200) return false;
-    const metadata = await response.json();
-    return metadata?.entityType === 'customers.customer' && metadata.isSchemaConfigured === false;
+  customerOperations(signal: AbortSignal) {
+    return this.request('/api/metadata/entities/customers.customer/operations', signal);
   }
 
   saveCustomer(input: CustomerInput, edit: { id: string; version: number } | null, signal: AbortSignal) {
     const { name, email, phone, status } = input;
     const body = JSON.stringify({ name, email, phone, status, expectedVersion: edit?.version });
-    return this.request(edit ? customerPath(edit.id) : customersPath, signal, {
+    return this.request(edit ? customerPath(edit.id) + '/basic-details' : customersPath, signal, {
       body, method: edit ? 'PUT' : 'POST',
     });
   }

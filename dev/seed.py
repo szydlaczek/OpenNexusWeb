@@ -41,7 +41,10 @@ if len(sys.argv) == 2:
 elif sys.argv[2] == 'hidden-fixture':
     api('custom-field-definitions', dict(entityType='customers.customer', key='probe', type='Text',
         configuration=dict(label='Disposable probe', readPermission='metadata.fields.read')))
-    customer = api('customers', dict(name='Paging 25', status='Inactive', customFields={'probe': 'sample'}))
+    api('custom-field-definitions', dict(entityType='customers.customer', key='visible', type='Text',
+        configuration=dict(label='Visible field')))
+    customer = api('customers', dict(name='Paging 25', status='Inactive',
+        customFields={'probe': 'restricted-value', 'visible': 'visible-value'}))
     print(customer['id'])
 elif sys.argv[2] == 'required-activity-field':
     api('custom-field-definitions', dict(entityType='activities.activity', key='reason', type='Text',

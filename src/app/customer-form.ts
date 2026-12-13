@@ -3,6 +3,8 @@ import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { AvButton } from 'avero-ui/button';
 import { CustomerStatus, Session } from './session';
 
+const unavailable = 'Bezpieczna edycja jest niedostępna. Sprawdź wersję API i czy klient nadal istnieje.';
+
 const labels = new Map(Object.entries({
   name: 'Nazwa', email: 'E-mail', phone: 'Telefon', status: 'Status', expectedversion: 'Wersja',
 }));
@@ -112,17 +114,25 @@ export class CustomerForm implements OnInit {
       if (!response || !this.accessible(response)) return;
       if (response.status !== 200) throw new Error();
       const record = await response.json();
-      const { name, email, phone, status, version, customFields } = record;
+      const { name, email, phone, status, version } = record;
       if (record.id !== id || !Number.isSafeInteger(version) || version < 1 ||
           typeof name !== 'string' || !(email === null || typeof email === 'string') ||
           !(phone === null || typeof phone === 'string') || !['Lead', 'Active', 'Inactive'].includes(status) ||
           [name, email, phone].some(value => /[\r\n]/.test(value))) throw new Error();
-      // Check AFTER the detail. Even archived definitions keep isSchemaConfigured true,
-      // so false proves no field could have been hidden at the time of the read.
-      // Any later customer value change invalidates expectedVersion.
-      if (!customFields || typeof customFields !== 'object' || Array.isArray(customFields) ||
-          Object.keys(customFields).length || !await this.session.hasNoCustomerSchema(this.controller.signal)) {
-        this.errors.set(['Edycja zablokowana. Nie można bezpiecznie zachować pól dodatkowych.']);
+      const capabilities = await this.session.customerOperations(this.controller.signal);
+      if (!capabilities) return;
+      const metadata = capabilities.status === 200 ? await capabilities.json() : null;
+      const operation = metadata?.entityType === 'customers.customer' && Array.isArray(metadata.operations)
+        ? metadata.operations.find((item: { key?: string }) => item?.key === 'update-basic-details')
+        : undefined;
+      if (capabilities.status === 403 || operation?.isGranted === false) {
+        this.errors.set(['Brak uprawnień do tej operacji.']);
+        return;
+      }
+      if (operation?.isGranted !== true || operation.httpMethod !== 'PUT' ||
+          operation.route !== '/api/customers/{id}/basic-details' ||
+          operation.expectedVersionLocation !== 'body.expectedVersion') {
+        this.errors.set([unavailable]);
         return;
       }
       this.form.reset({ name, email, phone, status });
@@ -149,7 +159,12 @@ export class CustomerForm implements OnInit {
       const id = this.id();
       const edit = id === null ? null : { id, version: this.version };
       const response = await this.session.saveCustomer(input, edit, this.controller.signal);
-      if (!response || !this.accessible(response)) return;
+      if (!response) return;
+      if (edit && (response.status === 404 || response.status === 405)) {
+        this.errors.set([unavailable, 'Szkic pozostał w formularzu.']);
+        return;
+      }
+      if (!this.accessible(response)) return;
       if (response.status === 400) {
         this.errors.set(['Sprawdź dane klienta.', ...await validation(response)]);
       } else if (response.status === 409 && edit) {

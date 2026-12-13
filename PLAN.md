@@ -28,15 +28,17 @@ Open a separate read-only section from the customer row using `GET /api/activiti
 
 Verify filtering and paging with activities linked directly to the customer. Exclude activities linked only to a contact. Defer a combined timeline across contacts and opportunities until CRM-02 defines the contract. Verify 403 when only `activities.read` is revoked.
 
-### WEB-08 — Quick note or task (In review)
+### WEB-08 — Quick note or task (Done, [PR #10](https://github.com/szydlaczek/OpenNexusWeb/pull/10))
 
 Submit a Note or Task via `POST /api/activities` with the selected `customerId` and initial status Planned or InProgress. Validate the subject and timing, display API validation errors (400) and prevent duplicate submissions. Defer general activity editing and deletion.
 
 Verify that repeated clicks create one record (201 with Location). Check 403 separately for missing `activities.create` and missing `customers.read` when linking a customer.
 
-### WEB-09 — Safe customer edits with custom fields (conditional)
+### WEB-09 — Safe customer edits with custom fields (In review)
 
-Keep the WEB-04 edit guard until a separate OpenNexusApi contract is implemented and verified. The server must check `expectedVersion`, update basic customer details and preserve every stored `customFields` value atomically, even if field permissions change. Verify hidden and visible values survive a save and a stale version returns 409 without writing.
+[OpenNexusApi #3](https://github.com/szydlaczek/OpenNexusApi/pull/3) adds an atomic [basic edit](https://github.com/szydlaczek/OpenNexusApi/blob/536bd729be134054b13b575fb300642af901bbc9/api/specs/customer-concurrency.md). Replace the WEB-04 schema guard with a check for the granted `update-basic-details` operation. Edit only through `PUT /api/customers/{id}/basic-details` with name, email, phone, status and expectedVersion. Never submit customFields or retry via full PUT. Keep the draft on 404/405 and require explicit reload on conflict.
+
+The [disposable browser smoke](dev/README.md#automated-field-safety-check) checks both grant changes and response redaction, verifies both values by readback and checks that a stale write changes nothing.
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 
@@ -60,7 +62,7 @@ Sales and pipeline are candidates for the following milestone. Deletion and a co
 - Imported AvTable from the installed avero-ui/table entry point of npm avero-ui@0.0.1 and checked its Angular metadata and fesm2022/avero-ui-table.mjs against the [paging recipe](https://github.com/szydlaczek/AveroNg/blob/main/skills/avero-ui-build/references/recipes.md#server-side-table-paging). Lazy mode, totalRecords, zero-based pageIndex and onPageChange exist. The template hardcodes “Page”, “Previous page”, “Next page” and “scroll area” without translation inputs. A wrapping list and Polish navigation with AvButton use API page numbers directly.
 - npm ci installed 313 packages. Production build passed (291.57 kB initial). All 13 tests passed, including encoded filters, page resets, totals, retry, stale requests and access loss. Both cleanup checks passed. The [browser smoke](dev/smoke.cjs) runs against the disposable API in the PR workflow.
 
-## WEB-04 verification
+## WEB-04 verification (historical, superseded by WEB-09)
 
 - Checked [Customers](https://github.com/szydlaczek/OpenNexusApi/tree/2f93dcc32d4827d8045b41e80f0706b98992bfb2/api/src/Modules/Customers) at the CI pin. GET by GUID requires customers.read (200), POST customers.create (201), PUT customers.update (200). PUT replaces name, email, phone and status and requires expectedVersion from the detail response. A 409 freezes the draft until explicit reload succeeds. Saving again requires a new submit.
 - [PrepareWrite and Read](https://github.com/szydlaczek/OpenNexusApi/blob/2f93dcc32d4827d8045b41e80f0706b98992bfb2/api/src/Modules/Metadata/Services/CustomFieldService.cs#L37-L80) treat omission as empty input. Unconfigured values and active writable optional values can be lost. With a configured schema the server preserves unknown, archived and non-writable values, including hidden ones. A permission change can make a hidden value writable without changing the customer version. The API lacks an atomic preserve-on-omission option or schema/access precondition. Required fields can prevent creation.
@@ -71,7 +73,7 @@ Sales and pipeline are candidates for the following milestone. Deletion and a co
 
 - [Frontend run 49129600921](https://github.com/szydlaczek/OpenNexusWeb/actions/runs/49129600921) tested PR head `2b50ec852d61b27d02bff1f44c69f399c1fb9731` merged for CI with WEB-04 on main (`704331e29476b877e0573b2e6f155ae5b47110b1`). The runner checked out `58c786bc1722594ad7703a98b84611ad638ea8ec` and API `2f93dcc32d4827d8045b41e80f0706b98992bfb2`.
 - [Verification](https://github.com/szydlaczek/OpenNexusWeb/actions/runs/49129600921/job/151129341436) passed npm ci, the production build and 25 tests. [Chrome on Linux](https://github.com/szydlaczek/OpenNexusWeb/actions/runs/49129600921/job/151129341669) passed the [existing smoke](dev/smoke.cjs) against the local stack after eight migrations. Keycloak login returned the isolated list. Search, filters, paging, Reader denial, validation (400), creation (201), detail (200), a concurrent write and stale save (409), retained draft, explicit reload and fresh save (200), expiry and logout passed. See [reproduction steps](dev/README.md#automated-browser-smoke). The second writer was an API client. The manual two-tab variant and Windows/WSL2 remain unverified.
-- The WEB-04 guard above stays in place. The smoke revealed a hidden value at an unchanged version while the editor stayed blocked. A separate direct PUT logged `omitted field retained: false`. **Future API work** could add an explicit preserve mode to PUT. Require tenant authorization, customers.update, expectedVersion and only name, email, phone and status as editable data. Reject customFields in this mode. Under one row lock, reject a stale version with 409 and no writes, or update the basic fields while preserving all stored custom values regardless of visibility or grant changes. Increment the version once and return the authorized representation. Keep existing PUT semantics outside this mode.
+- WEB-05 retained the WEB-04 guard. The smoke revealed a hidden value at an unchanged version while the editor stayed blocked. A separate direct PUT logged `omitted field retained: false`.
 - **Next screen proposal** — read-only Contacts for the selected customer. [CRM-01 is complete](https://github.com/szydlaczek/OpenNexusApi/blob/2f93dcc32d4827d8045b41e80f0706b98992bfb2/ROADMAP.md). Its [contacts list](https://github.com/szydlaczek/OpenNexusApi/blob/2f93dcc32d4827d8045b41e80f0706b98992bfb2/api/specs/contacts-activities.md) already supports `GET /api/contacts?customerId=…` and paging, so users can find people at a customer without introducing another write workflow.
 
 ## Development rules
