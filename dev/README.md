@@ -39,14 +39,14 @@ In a third terminal, open a separate Chromium profile trusting the generated loc
 ```sh
 state=/tmp/web02.REPLACE
 pin=$(openssl x509 -in "$state/tls.crt" -pubkey -noout | openssl pkey -pubin -outform DER | openssl dgst -sha256 -binary | openssl base64 -A)
-chromium --user-data-dir="$state/browser" --ignore-certificate-errors-spki-list="$pin" http://127.0.0.1:4200/
+chromium --user-data-dir="$state/browser" --ignore-certificate-errors-spki-list="$pin" http://127.0.0.1:4200/ &
 ```
 
 1. Check that `curl -i http://127.0.0.1:4200/api/customers` gives 401. Follow **Przejdź do klientów** and **Zaloguj się**. Enter `dev@example.test` and the password on Keycloak. Expect **Demo Web** at /customers.
 2. Run `python3 dev/seed.py "$state" deny` and click **Odśwież**. Expect a permission warning. Repeat with `allow` and refresh to recover without signing in again.
 3. In the third terminal run `python3 dev/seed.py "$state" paging-fixture` once. Search for **Paging** (22 results), choose **Aktywny** (21), then **Następna** (Paging 21). Choose **Nieaktywny** to return to page 1 (Paging 22).
 4. Watch the customer requests in the browser Network panel without exporting credentials. Click **Dodaj klienta**. Enter **Paging 23**, **Nieaktywny** and phone `123456789`. **Zapisz** returns 403 for Reader. Run `python3 dev/seed.py "$state" writer-fixture` to grant create and update on this stack. Try email `invalid` (400 and **Sprawdź dane klienta**), then `test@example.test` (201).
-5. In tab A click **Edytuj Paging 23** (GET 200). Note the version and type **Paging 24** without saving. In tab B open the home URL again, follow the sign-in flow and search for **Paging 23**. Edit the same customer to **Paging 23B** and save (PUT 200).
+5. In tab A click **Edytuj** for **Paging 23** (GET 200). Note the version and type **Paging 24** without saving. In tab B open the home URL again, follow the sign-in flow and search for **Paging 23**. Edit the same customer to **Paging 23B** and save (PUT 200).
 6. Save tab A with its original `expectedVersion`. Expect 409, the draft **Paging 24** and no **Zapisz**. Click **Wczytaj aktualną wersję**. Expect **Paging 23B** and version increased by one. Re-enter **Paging 24** and explicitly save (PUT 200 with the fresh version). Reopen and check the name, phone, email and inactive status.
 7. Restore Reader with `python3 dev/seed.py "$state" allow` even if a check fails. Click **Wyloguj się** and check that the list disappears and sign-in returns. Close Chromium and stop both servers with Ctrl+C. The launcher removes its Compose project, volumes and temporary files on exit. After an abrupt shutdown, check for leftover containers and private files before restarting.
 
