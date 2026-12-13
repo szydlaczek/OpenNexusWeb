@@ -1,8 +1,9 @@
-# Local sign-in and customer list
+# Local Customers acceptance
 
 Use a clean Linux shell, Docker with Compose v2, Bash, OpenSSL 3, Python 3, Chromium, Node 24 and the .NET 10 SDK from the API's global.json. Use a fresh sibling checkout of [OpenNexusApi](https://github.com/szydlaczek/OpenNexusApi) without user JWT overrides. Run these commands from OpenNexusWeb. This disposable stack is for a trusted local machine only.
 
 ```sh
+git -C ../OpenNexusApi checkout --detach 2f93dcc32d4827d8045b41e80f0706b98992bfb2
 npm ci
 bash dev/start.sh ../OpenNexusApi/api
 ```
@@ -16,7 +17,24 @@ python3 dev/seed.py "$state"
 npm start
 ```
 
-Seed once per fresh stack. In a third terminal, open a separate Chromium profile trusting the generated localhost key only for this run. Read the temporary password privately from `$state/password`. Keep the state directory, including the imported realm, outside the repository. Never share its contents.
+Seed once per fresh stack. Choose either the automated or manual path below.
+
+## Automated browser smoke
+
+Wait for `http://127.0.0.1:4200/` to respond. In a third terminal at the repository root, use installed Google Chrome (Playwright channel `chrome`). The [CI job](../.github/workflows/frontend.yml) uses the same [script](smoke.cjs) with a temporary browser dependency.
+
+```sh
+state=/tmp/web02.REPLACE
+python3 dev/seed.py "$state" isolation-fixture
+npm install --prefix "$state/browser-tools" --ignore-scripts playwright@1.62.1
+NODE_PATH="$state/browser-tools/node_modules" node dev/smoke.cjs "$state"
+```
+
+Expect exit 0 and the checks below at 320×640. The first session advances the clock six minutes to check expiry. The second repeats login and completes the workflow. Only **Demo Web** should be returned despite the second tenant. The final field probe writes to disposable data and logs the retention result without asserting it. Stop both servers with Ctrl+C after success or failure and start fresh before repeating.
+
+## Manual browser checks
+
+In a third terminal, open a separate Chromium profile trusting the generated localhost key only for this run. Read the temporary password privately from `$state/password`. Keep the state directory, including the imported realm, outside the repository. Never share its contents.
 
 ```sh
 state=/tmp/web02.REPLACE
@@ -26,14 +44,15 @@ chromium --user-data-dir="$state/browser" --ignore-certificate-errors-spki-list=
 
 1. Check that `curl -i http://127.0.0.1:4200/api/customers` gives 401. Follow **Przejdź do klientów** and **Zaloguj się**. Enter `dev@example.test` and the password on Keycloak. Expect **Demo Web** at /customers.
 2. Run `python3 dev/seed.py "$state" deny` and click **Odśwież**. Expect a permission warning. Repeat with `allow` and refresh to recover without signing in again.
-3. Click **Wyloguj się** and check that the list disappears and sign-in returns. Access tokens live only in memory. Reloading requires sign-in. Expiry also clears access and prompts for sign-in.
-4. Close Chromium and stop both terminals with Ctrl+C. The launcher removes its Compose project, volumes and temporary files on exit. After an abrupt shutdown, check for leftover containers and private files before restarting.
+3. In the third terminal run `python3 dev/seed.py "$state" paging-fixture` once. Search for **Paging** (22 results), choose **Aktywny** (21), then **Następna** (Paging 21). Choose **Nieaktywny** to return to page 1 (Paging 22).
+4. Watch the customer requests in the browser Network panel without exporting credentials. Click **Dodaj klienta**. Enter **Paging 23**, **Nieaktywny** and phone `123456789`. **Zapisz** returns 403 for Reader. Run `python3 dev/seed.py "$state" writer-fixture` to grant create and update on this stack. Try email `invalid` (400 and **Sprawdź dane klienta**), then `test@example.test` (201).
+5. In tab A click **Edytuj Paging 23** (GET 200). Note the version and type **Paging 24** without saving. In tab B open the home URL again, follow the sign-in flow and search for **Paging 23**. Edit the same customer to **Paging 23B** and save (PUT 200).
+6. Save tab A with its original `expectedVersion`. Expect 409, the draft **Paging 24** and no **Zapisz**. Click **Wczytaj aktualną wersję**. Expect **Paging 23B** and version increased by one. Re-enter **Paging 24** and explicitly save (PUT 200 with the fresh version). Reopen and check the name, phone, email and inactive status.
+7. Restore Reader with `python3 dev/seed.py "$state" allow` even if a check fails. Click **Wyloguj się** and check that the list disappears and sign-in returns. Close Chromium and stop both servers with Ctrl+C. The launcher removes its Compose project, volumes and temporary files on exit. After an abrupt shutdown, check for leftover containers and private files before restarting.
 
-The CI smoke test uses a fresh stack. After the access checks it runs `python3 dev/seed.py "$state" paging-fixture` once. Search for **Paging** (22 results), choose **Aktywny** (21), then **Następna** (Paging 21). Choose **Nieaktywny** to return to page 1 (Paging 22).
+## Automated field safety check
 
-On that disposable stack the smoke then opens **Dodaj klienta** and checks that Reader gets 403. The writer-fixture temporarily adds customers.create and customers.update to the generated Directory role. The browser checks an invalid email, creates an inactive Paging 23, opens **Edytuj**, and keeps a draft while a second client updates the same record. The browser checks 409, explicit reload, then saves Paging 24 with the fresh version and unchanged contact details.
-
-Last, the disposable stack creates a hidden optional field and a synthetic Paging 25. The browser verifies the editor stays blocked when a role gains field access. A separate direct PUT on this fixture records whether omission loses the value. Run only on a fresh stack because archiving a field retains schema history. The smoke restores Reader in a finally block before logout.
+Before logout the script creates a hidden optional field and a synthetic Paging 25. The browser verifies the editor stays blocked when a role gains field access. A separate direct PUT on this fixture records whether omission loses the value. Run only on a fresh stack because archiving a field retains schema history. The smoke restores Reader in a finally block before logout.
 
 ## Trust boundary
 
