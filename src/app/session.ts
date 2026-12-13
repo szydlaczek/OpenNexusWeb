@@ -11,6 +11,18 @@ export const IDENTITY = new InjectionToken<Keycloak | null>('Local Keycloak', {
 type State = 'unconfigured' | 'anonymous' | 'authenticated' | 'expired' | 'failed';
 
 export type CustomerStatus = 'Lead' | 'Active' | 'Inactive';
+export interface CustomerInput {
+  name: string;
+  email: string | null;
+  phone: string | null;
+  status: CustomerStatus;
+}
+
+function customerPath(id: string) {
+  if (!/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw new Error('Invalid customer ID');
+  return '/' + id;
+}
+
 export interface CustomerQuery {
   page: number;
   search: string;
@@ -70,18 +82,27 @@ export class Session {
     void this.client?.clearToken();
   }
 
-  async customers(query: CustomerQuery, signal: AbortSignal): Promise<CustomerPage | 'denied' | null> {
+  customer(id: string, signal: AbortSignal) {
+    return this.request(customerPath(id), signal);
+  }
+
+  saveCustomer(input: CustomerInput, edit: { id: string; version: number } | null, signal: AbortSignal) {
+    const { name, email, phone, status } = input;
+    const body = JSON.stringify({ name, email, phone, status, expectedVersion: edit?.version });
+    return this.request(edit ? customerPath(edit.id) : '', signal, body);
+  }
+
+  private async request(suffix: string, signal: AbortSignal, body?: string) {
     const client = this.client;
     if (this.state() !== 'authenticated') return null;
     if (!client?.token || client.isTokenExpired()) {
       this.expire();
       return null;
     }
-    const params = new URLSearchParams({ page: String(query.page), pageSize: '20' });
-    if (query.search.trim()) params.set('search', query.search.trim());
-    if (query.status) params.set('status', query.status);
-    const response = await fetch(origin + '/api/customers?' + params, {
-      headers: { Authorization: 'Bearer ' + client.token },
+    const headers: Record<string, string> = { Authorization: 'Bearer ' + client.token };
+    if (body) headers['Content-Type'] = 'application/json';
+    const response = await fetch(origin + '/api/customers' + suffix, {
+      headers, ...(body && { body, method: suffix ? 'PUT' : 'POST' }),
       redirect: 'error', mode: 'same-origin', cache: 'no-store', signal,
     });
     if (signal.aborted || this.state() !== 'authenticated') return null;
@@ -89,6 +110,15 @@ export class Session {
       this.expire();
       return null;
     }
+    return response;
+  }
+
+  async customers(query: CustomerQuery, signal: AbortSignal): Promise<CustomerPage | 'denied' | null> {
+    const params = new URLSearchParams({ page: String(query.page), pageSize: '20' });
+    if (query.search.trim()) params.set('search', query.search.trim());
+    if (query.status) params.set('status', query.status);
+    const response = await this.request('?' + params, signal);
+    if (!response) return null;
     if (response.status === 403) return 'denied';
     if (!response.ok) throw new Error('Customers request failed');
     const page: CustomerPage = await response.json();

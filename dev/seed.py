@@ -6,7 +6,9 @@ import sys
 from pathlib import Path
 from urllib.parse import urlencode
 
-state = Path(sys.argv[1])
+state = Path(sys.argv[1]).resolve()
+if state.parent != Path('/tmp') or not state.name.startswith('web02.'):
+    raise SystemExit('Use the disposable dev/start.sh stack.')
 realm = json.loads((state / 'web-realm.json').read_text())
 client = realm['clients'][1]
 tenant = client['protocolMappers'][1]['config']['claim.value']
@@ -36,11 +38,14 @@ if len(sys.argv) == 2:
     api('memberships', dict(issuer=issuer, subject=reader, displayName='Dev', roleIds=[role['id']]))
     api('customers', dict(name='Demo Web', status='Lead', customFields={}))
     (state / 'role').write_text(role['id'])
-elif sys.argv[2] in ('deny', 'allow'):
+elif sys.argv[2] in ('deny', 'allow', 'writer-fixture'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
-    api(path, dict(name='Reader', expectedVersion=current['version'],
-                   permissions=['customers.read'] if sys.argv[2] == 'allow' else []), 'PUT')
+    permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
+    if sys.argv[2] == 'writer-fixture':
+        permissions.extend(['customers.create', 'customers.update'])
+    api(path, dict(name='Writer' if sys.argv[2] == 'writer-fixture' else 'Reader',
+                   expectedVersion=current['version'], permissions=permissions), 'PUT')
 elif sys.argv[2] == 'paging-fixture':
     for number in range(1, 23):
         api('customers', dict(name=f'Paging {number:02}', status='Active' if number <= 21 else 'Inactive',

@@ -31,6 +31,8 @@ chromium --user-data-dir="$state/browser" --ignore-certificate-errors-spki-list=
 
 The CI smoke test uses a fresh stack. After the access checks it runs `python3 dev/seed.py "$state" paging-fixture` once. Search for **Paging** (22 results), choose **Aktywny** (21), then **Następna** (Paging 21). Choose **Nieaktywny** to return to page 1 (Paging 22).
 
+On that disposable stack the smoke then opens **Dodaj klienta** and checks that Reader gets 403. The writer-fixture temporarily adds customers.create and customers.update to the generated Directory role. The browser checks an invalid email, creates an inactive Paging 23, opens **Edytuj**, renames it to Paging 24 and verifies the request version and unchanged contact details. The smoke restores Reader in a finally block before logout.
+
 ## Trust boundary
 
 The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Only the fixed same-origin customer request carries a bearer token. The development proxy forwards it to http://127.0.0.1:5080 without following redirects.

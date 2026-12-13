@@ -48,3 +48,18 @@ li {
     border-radius: 1rem;
   }
 }
+
+app-customer-form { width: 100%; }
+
+form, fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 1rem;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+fieldset { grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); }
+.actions { display: flex; flex-wrap: wrap; gap: .75rem; }
+h2 { margin: 0; }

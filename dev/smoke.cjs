@@ -70,6 +70,46 @@ async function check(browser, expiry) {
   await verifyPage(() => click('Następna'), 2, 'Active', 21, 'Paging 21');
   await verifyPage(() => status.selectOption('Inactive'), 1, 'Inactive', 1, 'Paging 22');
   console.log('Search, filtered totals, second page and status reset passed at 320px');
+  const endpoint = base + '/api/customers';
+  async function operation(method, path, code, button) {
+    const [result] = await Promise.all([
+      page.waitForResponse(r => r.url() === endpoint + path && r.request().method() === method),
+      click(button),
+    ]);
+    assert.equal(result.status(), code);
+    return result;
+  }
+  await click('Dodaj klienta');
+  const form = page.locator('form');
+  const name = form.getByLabel('Nazwa');
+  await name.fill('Paging 23');
+  await form.getByLabel('Status').selectOption('Inactive');
+  await form.getByLabel('Telefon').fill('123456789');
+  await operation('POST', '', 403, 'Zapisz');
+  await visible('Brak uprawnień');
+  console.log('Reader cannot create customers');
+  grant('writer-fixture');
+  try {
+    await form.getByLabel('E-mail').fill('invalid');
+    await operation('POST', '', 400, 'Zapisz');
+    await visible('Sprawdź dane klienta');
+    await form.getByLabel('E-mail').fill('test@example.test');
+    const created = await (await operation('POST', '', 201, 'Zapisz')).json();
+    const path = '/' + created.id;
+    const detail = await (await operation('GET', path, 200, 'Edytuj Paging 23')).json();
+    await name.fill('Paging 24');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    const update = await operation('PUT', path, 200, 'Zapisz');
+    assert.deepEqual(update.request().postDataJSON(), {
+      name: 'Paging 24', email: 'test@example.test', phone: '123456789',
+      status: 'Inactive', expectedVersion: detail.version,
+    });
+    assert.equal((await update.json()).version, detail.version + 1);
+    await visible('Paging 24');
+    console.log('API validation 400, create 201, detail 200 and versioned update 200 passed at 320px');
+  } finally {
+    grant('allow');
+  }
   await Promise.all([
     page.waitForResponse(r => r.url() === 'https://localhost:8443/realms/web/protocol/openid-connect/logout'
       && r.request().method() === 'POST' && r.status() === 302),
