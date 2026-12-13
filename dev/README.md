@@ -39,7 +39,7 @@ A separate confidential service client has no interactive login. Its generated s
 
 ## Windows with WSL2
 
-This is a Linux workflow. The following WSL2 setup is unverified on Windows. Use Docker Desktop with Linux containers and WSL integration enabled for your distribution. Clone both repositories side by side under the Linux home directory (for example ~/src) using Git inside WSL with LF line endings. Install the Linux tools listed above in that distribution, including a Chromium browser that runs under WSLg.
+This is a Linux workflow. The following WSL2 setup is unverified on Windows. Use [Docker Desktop with Linux containers and WSL integration](https://docs.docker.com/desktop/features/wsl/) enabled for your distribution. Clone both repositories side by side under the Linux home directory (for example ~/src) using Git inside WSL with LF line endings. Install the Linux tools listed above in that distribution, including a Chromium browser that runs under [WSLg](https://learn.microsoft.com/en-us/windows/wsl/tutorials/gui-apps).
 
 Run all three terminals in the same WSL distribution. Before starting, check that `docker info`, `docker compose version`, `dotnet --version` (from OpenNexusApi/api), `node --version` and `chromium --version` work there. Use the Linux Chromium command above so that the disposable profile and certificate pin stay in WSL. If the browser executable has a different name, substitute that name. If WSLg or Docker integration is unavailable, use a Linux host. Keep all bindings on loopback and avoid installing the temporary certificate system-wide.
 

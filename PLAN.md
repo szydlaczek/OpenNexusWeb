@@ -22,7 +22,7 @@ The first milestone is an authenticated Customers workflow backed by OpenNexusAp
 
 - [Local setup and smoke steps](dev/README.md) use Keycloak JS 26.2.5, a public SPA with PKCE, the HTTPS issuer and Directory on [OpenNexusApi 2f93dcc](https://github.com/szydlaczek/OpenNexusApi/commit/2f93dcc32d4827d8045b41e80f0706b98992bfb2). WEB-03 owns filtering and pagination.
 - Clean npm install, production build (287.67 kB initial) and 10 tests passed. Chromium 156 at 320 px followed the home link, signed in by email and displayed only the permitted customer with a second tenant fixture in PostgreSQL. Anonymous GET returned 401. Removing customers.read gave 403 on refresh and restoring it gave 200. POST logout returned to sign-in. Advancing the browser clock six minutes hid the list and displayed expiry.
-- The smoke used local single-layer exports of the specified Docker images to fit the runner disk. Repeat the documented setup with the original image layers before merge.
+- [Clean Linux browser run](https://github.com/szydlaczek/OpenNexusWeb/actions/runs/49125654433/job/151116690905) passed with the original registry images and the checked-in Compose file. The job ran dev/start.sh against fresh checkouts, verified all eight migration commands and readiness, exercised the same user flow in Chrome and checked removal of temporary credentials on exit and after simulated Python and OpenSSL failures. Windows with WSL2 remains untested.
 
 ## Development rules
 
