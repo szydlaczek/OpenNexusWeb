@@ -153,6 +153,8 @@ export class CustomerForm implements OnInit {
       } else if (response.status === 409 && edit) {
         this.conflict.set(true);
       } else if (response.status === (edit ? 200 : 201)) {
+        await response.json();
+        if (this.controller.signal.aborted) return;
         this.closed.emit(true);
         return;
       } else throw new Error();
