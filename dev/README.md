@@ -3,7 +3,7 @@
 Use a clean Linux shell, Docker with Compose v2, Bash, OpenSSL 3, Python 3, Chromium, Node 24 and the .NET 10 SDK from the API's global.json. Use a fresh sibling checkout of [OpenNexusApi](https://github.com/szydlaczek/OpenNexusApi) without user JWT overrides. Run these commands from OpenNexusWeb. This disposable stack is for a trusted local machine only.
 
 ```sh
-git -C ../OpenNexusApi checkout --detach 536bd729be134054b13b575fb300642af901bbc9
+git -C ../OpenNexusApi checkout --detach 6ad74757b20ed4bf6080066c303783de92ec9825
 npm ci
 bash dev/start.sh ../OpenNexusApi/api
 ```
@@ -36,7 +36,7 @@ Expect exit 0 and the checks below at 320×640. The first session advances the c
 
 From **Aktywności** choose **Dodaj aktywność**. The smoke checks two independent 403 responses on the disposable Reader. The form submits without `activities.create`, then a direct POST with the same body and session omits only the `customers.read` grant. With both permissions, two clicks produce one POST and one new task. Check 201 and Location, success under a Call filter, refresh and the unfiltered count. A required activity field added last forces 400 and leaves the note draft intact.
 
-The [API input](https://github.com/szydlaczek/OpenNexusApi/blob/536bd729be134054b13b575fb300642af901bbc9/api/src/Modules/Activities/Contracts/ActivityContracts.cs) uses a nonblank string `subject` (200), nullable string `description` (4000), string `kind` (Note or Task here), initial string `status` (Planned or InProgress), and a nullable Guid `customerId` required by this screen. Optional `dueAt`, `startsAt` and `endsAt` are DateTimeOffset values normalized to UTC. An end requires a start and cannot precede it. Quick create sends only the due time or null. Past dates are valid. In Europe/Warsaw the smoke rejects a skipped spring minute and verifies summer conversion. Repeated local times use the earlier instant. No contact, custom fields or server-managed properties are submitted. The form blocks concurrent submits. After an uncertain result, check the list before manually trying again because POST has no documented idempotency guarantee.
+The [API input](https://github.com/szydlaczek/OpenNexusApi/blob/6ad74757b20ed4bf6080066c303783de92ec9825/api/src/Modules/Activities/Contracts/ActivityContracts.cs) uses a nonblank string `subject` (200), nullable string `description` (4000), string `kind` (Note or Task here), initial string `status` (Planned or InProgress), and a nullable Guid `customerId` required by this screen. Optional `dueAt`, `startsAt` and `endsAt` are DateTimeOffset values normalized to UTC. An end requires a start and cannot precede it. Quick create sends only the due time or null. Past dates are valid. In Europe/Warsaw the smoke rejects a skipped spring minute and verifies summer conversion. Repeated local times use the earlier instant. No contact, custom fields or server-managed properties are submitted. The form blocks concurrent submits. After an uncertain result, check the list before manually trying again because POST has no documented idempotency guarantee.
 
 ## Manual browser checks
 
@@ -62,9 +62,17 @@ Open **Edytuj** with a customer detail GET and check `GET /api/metadata/entities
 
 Before logout the smoke creates Paging 25 with one visible and one restricted field. It grants access between GET and save without changing the version, verifies both stored values and checks a stale 409 against the entire record. A second edit revokes access before save and checks that the PUT response hides the restricted field. A privileged test read confirms both values survived. Use a fresh stack each time. The smoke restores Reader in a finally block.
 
+## Search by name
+
+Use the [pinned search contract](https://github.com/szydlaczek/OpenNexusApi/blob/6ad74757b20ed4bf6080066c303783de92ec9825/api/specs/cross-module-search.md#opennexusweb-contract). On a fresh manual stack after sign-in, run `python3 dev/seed.py "$state" search-fixture` once. Open **Szukaj** in the main navigation. Submit **Łódź** to find **Łódź Serwis**. Both **łódź** and **lodz** should return no matches. Matching uses a literal substring of 2–100 UTF-16 units after trimming.
+
+Use the same seed command with `contacts-reader` to grant both reads. **Serwis** should show one customer and one contact. With `contacts-only`, only **Ewa Serwis** appears. Open that contact and check the email. Search again, switch to `deny` before opening the contact and expect a permission warning with no remaining hits. Restore `allow` after the test. The automated smoke also checks the foreign tenant, token expiry and **Następna strona** with 21 contacts from the contacts fixture.
+
+The panel sends only term, limit (20) and opaque cursor in the JSON body of POST /api/search. No total is requested. Keep bodies, results, cursors and credentials out of logs. Detail reads use the selected kind and UUID. Returning from a detail runs a fresh first page. A changed term, session change or denied read discards the old page. Keycloak fixes one company per login in this setup, so the component tests simulate a change of company on token refresh.
+
 ## Trust boundary
 
-The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Only same-origin customer requests, the fixed /api/contacts and /api/activities lists and POST /api/activities with a validated customer UUID and the fixed /api/metadata/entities/customers.customer/operations check carry a bearer token. The development proxy forwards them to http://127.0.0.1:5080 without following redirects.
+The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Bearer requests stay on the same origin and use fixed paths for customers, customer operations, contacts, activities and POST /api/search. Customer and contact detail paths require validated UUIDs. The development proxy forwards them to http://127.0.0.1:5080 without following redirects.
 
 The API uses HTTPS metadata and signing keys from https://localhost:8443/realms/web. Both Audience and ValidAudience are opennexus-api. The generated certificate lasts one day. A fixed mapper signs one random test company UUID as tenant_id. The SPA cannot select a company. The tenant creation ID in seed.py is only for Directory provisioning.
 

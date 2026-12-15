@@ -32,9 +32,14 @@ async function check(browser, expiry) {
   console.log('Anonymous 401, email sign-in and isolated customer list 200 passed');
 
   if (expiry) {
+    await page.getByRole('link', { name: 'Szukaj' }).click();
+    await page.getByRole('searchbox').fill('Demo');
+    await click('Szukaj');
+    await page.locator('li strong').waitFor();
     await page.clock.fastForward(360000);
     await visible('Sesja wygasła');
     assert.equal(await page.locator('li').count(), 0);
+    assert.equal(await page.getByRole('searchbox').count(), 0);
     console.log('Expiry passed with a six-minute browser clock advance');
     return;
   }
@@ -359,6 +364,77 @@ async function check(browser, expiry) {
     assert.equal(stored.version, winner.version + 1);
     assert.deepEqual(stored.customFields, both);
     console.log('Basic edits preserved both fields across grant and revocation, redacted PUT and stale 409 passed');
+  } finally {
+    grant('allow');
+  }
+  grant('search-fixture');
+  try {
+    await page.getByRole('link', { name: 'Szukaj' }).click();
+    const query = page.getByRole('searchbox');
+    const next = page.getByRole('button', { name: 'Następna strona' });
+    async function find(term, cursor = null) {
+      if (!cursor) await query.fill(term);
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url() === base + '/api/search'),
+        cursor ? next.click() : click('Szukaj'),
+      ]);
+      assert.equal(response.status(), 200);
+      assert.equal(response.request().method(), 'POST');
+      assert.deepEqual(response.request().postDataJSON(), { term, limit: 20, cursor });
+      const result = await response.json();
+      assert.deepEqual(Object.keys(result).sort(), ['items', 'nextCursor']);
+      if (result.items.length) await page.locator('li strong').first().waitFor();
+      else await visible('Brak wyników');
+      assert.deepEqual(await page.locator('li strong').allTextContents(), result.items.map(item => item.label));
+      assert.equal(await next.count(), result.nextCursor === null ? 0 : 1);
+      assert.equal(page.url(), base + '/search');
+      return result;
+    }
+    async function open(hit, code) {
+      const contact = hit.kind === 'Contact';
+      const url = base + (contact ? '/api/contacts/' : '/api/customers/') + hit.id;
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url() === url && r.request().method() === 'GET'),
+        click('Otwórz ' + (contact ? 'Kontakt ' : 'Klient ') + hit.label),
+      ]);
+      assert.equal(response.status(), code);
+      assert.equal(await page.locator('li').count(), 0);
+    }
+    await query.fill('Ł');
+    assert.ok(await page.getByRole('button', { name: 'Szukaj', exact: true }).isDisabled());
+    const customersOnly = await find('Serwis');
+    assert.deepEqual(customersOnly.items.map(x => x.kind), ['Customer']);
+    await open(customersOnly.items[0], 200);
+    await visible('office@example.test');
+    assert.deepEqual((await find('Łódź')).items.map(x => x.label), ['Łódź Serwis']);
+    for (const term of ['łódź', 'lodz']) assert.deepEqual((await find(term)).items, []);
+    console.log('Literal name matching and customer-only detail passed');
+
+    grant('contacts-reader');
+    assert.deepEqual((await find('Foreign')).items, []);
+    assert.deepEqual((await find('Serwis')).items.map(x => x.kind), ['Customer', 'Contact']);
+    const first = await find('Anna Test');
+    assert.equal(first.items.length, 20);
+    assert.ok(first.nextCursor);
+    const last = await find('Anna Test', first.nextCursor);
+    assert.equal(last.items.length, 1);
+    assert.equal(last.nextCursor, null);
+    assert.equal(new Set([...first.items, ...last.items].map(x => x.id)).size, 21);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    console.log('Search tenant isolation and cursor paging passed at 320px');
+
+    grant('contacts-only');
+    const contactsOnly = await find('Serwis');
+    assert.deepEqual(contactsOnly.items.map(x => x.kind), ['Contact']);
+    await open(contactsOnly.items[0], 200);
+    await visible('ewa@example.test');
+    await find('Serwis');
+    grant('deny');
+    await open(contactsOnly.items[0], 403);
+    await visible('Brak uprawnień');
+    assert.equal(await query.inputValue(), '');
+    assert.deepEqual((await find('Serwis')).items, []);
+    console.log('Contact detail without customer access and same-session revocation passed');
   } finally {
     grant('allow');
   }

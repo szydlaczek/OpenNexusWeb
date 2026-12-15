@@ -20,13 +20,13 @@ export interface CustomerInput {
 
 const customersPath = '/api/customers';
 
-function validateCustomerId(id: string) {
+function validateRecordId(id: string) {
   if (typeof id !== 'string' || id === '00000000-0000-0000-0000-000000000000' ||
-      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw new Error('Invalid customer ID');
+      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw new Error('Invalid record ID');
 }
 
 function customerPath(id: string) {
-  validateCustomerId(id);
+  validateRecordId(id);
   return customersPath + '/' + id;
 }
 
@@ -80,16 +80,21 @@ export class Session {
   private readonly client = inject(IDENTITY);
   readonly state = signal<State>('unconfigured');
 
+  // Invalidate in-memory searches even when a new login keeps the authenticated state.
+  readonly identityRevision = signal(0);
+
   async initialize() {
     const client = this.client;
     if (!client) return;
     const callback = location.pathname === '/callback';
+    client.onAuthRefreshSuccess = () => this.identityRevision.update(value => value + 1);
     client.onTokenExpired = () => this.expire();
     try {
       const signedIn = await client.init({
         flow: 'standard', pkceMethod: 'S256', responseMode: 'fragment',
         checkLoginIframe: false, enableLogging: false, logoutMethod: 'POST',
       });
+      this.identityRevision.update(value => value + 1);
       this.state.set(signedIn ? 'authenticated' : callback ? 'failed' : 'anonymous');
     } catch {
       this.state.set('failed');
@@ -126,6 +131,17 @@ export class Session {
     return this.request(customerPath(id), signal);
   }
 
+  contact(id: string, signal: AbortSignal) {
+    validateRecordId(id);
+    return this.request('/api/contacts/' + id, signal);
+  }
+
+  searchNames(term: string, cursor: string | null, signal: AbortSignal) {
+    return this.request('/api/search', signal, {
+      method: 'POST', body: JSON.stringify({ term, limit: 20, cursor }),
+    });
+  }
+
   customerOperations(signal: AbortSignal) {
     return this.request('/api/metadata/entities/customers.customer/operations', signal);
   }
@@ -139,7 +155,7 @@ export class Session {
   }
 
   async createActivity(customerId: string, input: QuickActivity, signal: AbortSignal) {
-    validateCustomerId(customerId);
+    validateRecordId(customerId);
     const { subject, kind, status, description, dueAt } = input;
     if (!['Note', 'Task'].includes(kind) || !['Planned', 'InProgress'].includes(status)) {
       throw new Error('Invalid initial activity');
@@ -191,7 +207,7 @@ export class Session {
 
   private async customerList<T extends ContactPage | ActivityPage>(path: '/api/contacts' | '/api/activities',
       customerId: string, page: number, signal: AbortSignal, kind = '', status = '') {
-    validateCustomerId(customerId);
+    validateRecordId(customerId);
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ customerId, page: String(page), pageSize: '20' });
     if (kind) params.set('kind', kind);

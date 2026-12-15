@@ -34,11 +34,15 @@ Submit a Note or Task via `POST /api/activities` with the selected `customerId` 
 
 Verify that repeated clicks create one record (201 with Location). Check 403 separately for missing `activities.create` and missing `customers.read` when linking a customer.
 
-### WEB-09 — Safe customer edits with custom fields (In review)
+### WEB-09 — Safe customer edits with custom fields (Done, [PR #11](https://github.com/szydlaczek/OpenNexusWeb/pull/11))
 
 [OpenNexusApi #3](https://github.com/szydlaczek/OpenNexusApi/pull/3) adds an atomic [basic edit](https://github.com/szydlaczek/OpenNexusApi/blob/536bd729be134054b13b575fb300642af901bbc9/api/specs/customer-concurrency.md). Replace the WEB-04 schema guard with a check for the granted `update-basic-details` operation. Edit only through `PUT /api/customers/{id}/basic-details` with name, email, phone, status and expectedVersion. Never submit customFields or retry via full PUT. Keep the draft on 404/405 and require explicit reload on conflict.
 
 The [disposable browser smoke](dev/README.md#automated-field-safety-check) checks both grant changes and response redaction, verifies both values by readback and checks that a stale write changes nothing.
+
+### SEARCH-01 — Customer and contact name navigation (In review)
+
+Use the [signed search contract](https://github.com/szydlaczek/OpenNexusApi/blob/6ad74757b20ed4bf6080066c303783de92ec9825/api/specs/cross-module-search.md#opennexusweb-contract) without counts. Open each record by ID through its own API. Check independent grants, tenant isolation, case-sensitive literal matching and opaque pagination in the [browser smoke](dev/README.md#search-by-name).
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 
