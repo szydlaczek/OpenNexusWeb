@@ -9,7 +9,9 @@ if Path.cwd().parent != Path("/tmp") or not Path.cwd().name.startswith("web02.")
 
 tenant = str(uuid.uuid4())
 reader = str(uuid.uuid4())
-owner = str(uuid.uuid4())
+provisioner = str(uuid.uuid4())
+admin = str(uuid.uuid4())
+admin_password = secrets.token_hex(16)
 password = secrets.token_hex(16)
 secret = secrets.token_hex(32)
 origin = 'http://127.0.0.1:4200'
@@ -29,12 +31,16 @@ bootstrap = dict(clientId='bootstrap', publicClient=False, serviceAccountsEnable
                  protocolMappers=mappers)
 realm = dict(realm='web', enabled=True, registrationAllowed=False, loginWithEmailAllowed=True,
              clients=[spa, bootstrap], users=[
-                 dict(id=owner, username='service-account-bootstrap', serviceAccountClientId='bootstrap', enabled=True),
+                 dict(id=provisioner, username='service-account-bootstrap', serviceAccountClientId='bootstrap', enabled=True),
                  dict(id=reader, username='dev', firstName='Local', lastName='Reader', enabled=True,
                       email='dev@example.test', emailVerified=True,
-                      credentials=[dict(type='password', value=password, temporary=False)])])
+                      credentials=[dict(type='password', value=password, temporary=False)]),
+                 dict(id=admin, username='demo-admin', firstName='Demo', lastName='Owner', enabled=True,
+                      email='admin@example.test', emailVerified=True,
+                      credentials=[dict(type='password', value=admin_password, temporary=False)])])
 Path('web-realm.json').write_text(json.dumps(realm))
 Path('password').write_text(password)
+Path('admin-password').write_text(admin_password)
 Path('env').write_text(f"""LOCAL_PASSWORD={secrets.token_hex(24)}
-Directory__ProvisioningAdministrators__0__Subject={owner}
+Directory__ProvisioningAdministrators__0__Subject={provisioner}
 """)
