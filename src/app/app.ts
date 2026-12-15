@@ -1,6 +1,7 @@
 import { Component, DOCUMENT, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { AvButton } from 'avero-ui/button';
+import { Session } from './session';
 
 @Component({
   selector: 'app-root',
@@ -18,6 +19,9 @@ import { AvButton } from 'avero-ui/button';
         <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }"
            ariaCurrentWhenActive="page">Strona główna</a>
         <a routerLink="/customers" routerLinkActive="active" ariaCurrentWhenActive="page">Klienci</a>
+        @if (session.state() === 'authenticated') {
+          <a routerLink="/search" routerLinkActive="active" ariaCurrentWhenActive="page">Szukaj</a>
+        }
       </nav>
       <button avButton variant="secondary" aria-label="Tryb ciemny" title="Tryb ciemny"
               [attr.aria-pressed]="dark()" (click)="toggleTheme()">
@@ -32,6 +36,7 @@ import { AvButton } from 'avero-ui/button';
   styleUrl: './app.scss',
 })
 export class App {
+  protected readonly session = inject(Session);
   private readonly root = inject(DOCUMENT).documentElement;
   protected readonly dark = signal(false);
 

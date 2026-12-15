@@ -38,6 +38,10 @@ if len(sys.argv) == 2:
     api('memberships', dict(issuer=issuer, subject=reader, displayName='Dev', roleIds=[role['id']]))
     api('customers', dict(name='Demo Web', status='Lead', customFields={}))
     (state / 'role').write_text(role['id'])
+elif sys.argv[2] == 'search-fixture':
+    company = api('customers', dict(name='Łódź Serwis', email='office@example.test', status='Active'))
+    api('contacts', dict(customerId=company['id'], firstName='Ewa', lastName='Serwis',
+                         email='ewa@example.test'))
 elif sys.argv[2] == 'hidden-fixture':
     api('custom-field-definitions', dict(entityType='customers.customer', key='probe', type='Text',
         configuration=dict(label='Disposable probe', readPermission='metadata.fields.read')))
@@ -49,18 +53,18 @@ elif sys.argv[2] == 'hidden-fixture':
 elif sys.argv[2] == 'required-activity-field':
     api('custom-field-definitions', dict(entityType='activities.activity', key='reason', type='Text',
         configuration=dict(label='Reason', required=True)))
-elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'activities-reader', 'activities-writer',
+elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'activities-reader', 'activities-writer',
                      'activities-without-customer', 'writer-fixture', 'field-reader-fixture'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
-    if sys.argv[2] == 'activities-without-customer':
+    if sys.argv[2] in ('activities-without-customer', 'contacts-only'):
         permissions.remove('customers.read')
     if sys.argv[2] in ('activities-writer', 'activities-without-customer'):
         permissions.append('activities.create')
     if sys.argv[2] in ('activities-reader', 'activities-writer', 'activities-without-customer'):
         permissions.append('activities.read')
-    if sys.argv[2] == 'contacts-reader':
+    if sys.argv[2] in ('contacts-reader', 'contacts-only'):
         permissions.append('contacts.read')
     if sys.argv[2] in ('writer-fixture', 'field-reader-fixture'):
         permissions.extend(['customers.create', 'customers.update'])
