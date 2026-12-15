@@ -19,6 +19,19 @@ npm start
 
 Seed once per fresh stack. Choose either the automated or manual path below.
 
+## Sign in to the local demo
+
+After the seed command and `npm start`, launch the [isolated Chromium profile](#manual-browser-checks). At `http://127.0.0.1:4200/` choose **Przejdź do klientów** and **Zaloguj się**. Use one of these accounts on the local Keycloak page.
+
+| Email | Password file | Access in Web Demo |
+| --- | --- | --- |
+| `admin@example.test` | `$state/admin-password` | Directory Owner, including customer editing |
+| `dev@example.test` | `$state/password` | Reader with only `customers.read` initially |
+
+Read the selected file privately using the **Local state** directory from this run. Each fresh stack generates independent random passwords. Keep the temporary directory (including the realm import) out of source control, logs, screenshots and artifacts. Close the disposable browser and stop both servers with Ctrl+C when finished. The launcher removes the directory and containers.
+
+The demo Owner is limited to **Web Demo** and cannot provision tenants or administer Keycloak. Use **Edytuj** on **Demo Web** to check access, then **Anuluj** and **Wyloguj się**. Use Reader for the manual denial checks. These accounts exist only in the disposable development stack. The tested target is Linux. See the [untested Windows instructions](#windows-with-wsl2).
+
 ## Automated browser smoke
 
 Wait for `http://127.0.0.1:4200/` to respond. In a third terminal at the repository root, use installed Google Chrome (Playwright channel `chrome`). The [CI job](../.github/workflows/frontend.yml) uses the same [script](smoke.cjs) with a temporary browser dependency.
@@ -30,7 +43,7 @@ npm install --prefix "$state/browser-tools" --ignore-scripts playwright@1.62.1
 NODE_PATH="$state/browser-tools/node_modules" node dev/smoke.cjs "$state"
 ```
 
-Expect exit 0 and the checks below at 320×640. The first session advances the clock six minutes to check expiry. The second repeats login and completes the workflow. Initially only **Demo Web** should be returned despite the second tenant. The script then adds a second local customer, grants the disposable Reader `contacts.read` and checks both contact lists, including page two for Demo Web. It queries the foreign customer ID with the local Reader and expects zero contacts. Removing only `contacts.read` must hide the displayed contacts while allowing return to Customers. The activities check grants only `activities.read` alongside `customers.read`. It checks direct links across two customers, excludes a contact-only note and a foreign tenant, verifies UTC and changes each filter from page two. Revoking `activities.read` clears the rows and still allows return to Customers. The final field check below uses only disposable data. Stop both servers with Ctrl+C after success or failure and start fresh before repeating.
+Expect exit 0 and the checks below at 320×640. The first Chrome session signs in as the demo Owner, opens the editor and signs out. The smoke uses that session's bearer only on loopback to check /api/me, one listed tenant, 404 for the other tenant and customer, and 403 for tenant provisioning. A Reader session advances the clock six minutes to check expiry. A fresh Reader login confirms only customers.read via /api/me and completes the workflow. Initially only **Demo Web** should be returned despite the second tenant. The script then adds a second local customer, grants the disposable Reader `contacts.read` and checks both contact lists, including page two for Demo Web. It queries the foreign customer ID with the local Reader and expects zero contacts. Removing only `contacts.read` must hide the displayed contacts while allowing return to Customers. The activities check grants only `activities.read` alongside `customers.read`. It checks direct links across two customers, excludes a contact-only note and a foreign tenant, verifies UTC and changes each filter from page two. Revoking `activities.read` clears the rows and still allows return to Customers. The final field check below uses only disposable data. Stop both servers with Ctrl+C after success or failure and start fresh before repeating.
 
 ## Quick activity acceptance
 
@@ -40,7 +53,7 @@ The [API input](https://github.com/szydlaczek/OpenNexusApi/blob/6ad74757b20ed4bf
 
 ## Manual browser checks
 
-In a third terminal, open a separate Chromium profile trusting the generated localhost key only for this run. Read the temporary password privately from `$state/password`. Keep the state directory, including the imported realm, outside the repository. Never share its contents.
+In a third terminal, open a separate Chromium profile trusting the generated localhost key only for this run. Use the [local demo credentials](#sign-in-to-the-local-demo) above. Steps 1–7 exercise Reader.
 
 ```sh
 state=/tmp/web02.REPLACE
@@ -76,7 +89,7 @@ The development build enables the public web client only on http://127.0.0.1:420
 
 The API uses HTTPS metadata and signing keys from https://localhost:8443/realms/web. Both Audience and ValidAudience are opennexus-api. The generated certificate lasts one day. A fixed mapper signs one random test company UUID as tenant_id. The SPA cannot select a company. The tenant creation ID in seed.py is only for Directory provisioning.
 
-A separate confidential service client has no interactive login. Its generated secret stays local. Only its issuer and subject are configured for provisioning. It creates the company as Owner, a Reader role with customers.read, the membership for the imported Keycloak user UUID (sub) and a sample customer through authenticated API calls. Email is only a login identifier. Directory resolves current access on each request.
+A separate confidential service client has no interactive login. Its generated secret stays local. Only its issuer and subject are configured for provisioning. It creates the demo tenant, retrieves its system Owner role and creates a separate Reader role. The seed creates new memberships for the two fresh Keycloak UUIDs (sub) and a sample customer through authenticated loopback API calls. Email is only a login identifier. Directory resolves current access on each request.
 
 ## Windows with WSL2
 

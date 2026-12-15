@@ -10,7 +10,46 @@ const cert = new X509Certificate(readFileSync(state + '/tls.crt'));
 const pin = createHash('sha256').update(cert.publicKey.export({ format: 'der', type: 'spki' })).digest('base64');
 const grant = mode => execFileSync('python3', ['dev/seed.py', state, mode]);
 
-async function check(browser, expiry) {
+// Use the normal SPA session for these assertions. Keep the bearer on loopback only.
+async function checkMembership(page, response, owner) {
+  const api = 'http://127.0.0.1:5080/api/';
+  const local = {
+    headers: { Authorization: await response.request().headerValue('authorization') },
+    maxRedirects: 0,
+  };
+  const get = path => page.request.get(api + path, local);
+  const me = await get('me');
+  assert.equal(me.status(), 200);
+  const profile = await me.json();
+  assert.equal(profile.hasActiveMembership, true);
+  assert.equal(profile.isOwner, owner);
+  if (!owner) {
+    assert.deepEqual(profile.permissions, ['customers.read']);
+    console.log('Reader confirmed without Owner or write access');
+    return;
+  }
+
+  const tenants = await get('tenants');
+  assert.equal(tenants.status(), 200);
+  const list = await tenants.json();
+  assert.equal(list.totalCount, 1);
+  assert.equal(list.items[0].name, 'Web Demo');
+  assert.equal(list.items[0].id, profile.tenantId);
+  const foreignTenant = readFileSync(state + '/foreign-tenant', 'utf8');
+  const foreignCustomer = readFileSync(state + '/foreign-customer', 'utf8');
+  assert.equal((await get('tenants/' + foreignTenant)).status(), 404);
+  assert.equal((await get('customers/' + foreignCustomer)).status(), 404);
+  // Use an existing ID so even an unexpected provisioner cannot create a tenant.
+  const denied = await page.request.post(api + 'tenants', {
+    ...local, data: { id: profile.tenantId, name: 'Web Demo' },
+  });
+  assert.equal(denied.status(), 403);
+  console.log('Demo Owner confirmed, one tenant, foreign tenant and customer 404, provisioning 403');
+}
+
+async function check(browser, scenario) {
+  const owner = scenario === 'owner';
+  const expiry = scenario === 'expiry';
   const page = await browser.newPage({ timezoneId: 'Europe/Warsaw', viewport: { width: 320, height: 640 } });
   const click = name => page.getByRole('button', { name, exact: true }).click();
   const visible = text => page.getByText(text).first().waitFor();
@@ -23,14 +62,25 @@ async function check(browser, expiry) {
   await page.getByText('Przejdź do klientów').click();
   await click('Zaloguj się');
   await page.waitForURL('https://localhost:8443/realms/web/protocol/openid-connect/auth**');
-  await page.locator('#username').fill('dev@example.test');
-  await page.locator('#password').fill(readFileSync(state + '/password', 'utf8'));
+  await page.locator('#username').fill(owner ? 'admin@example.test' : 'dev@example.test');
+  await page.locator('#password').fill(readFileSync(state + (owner ? '/admin-password' : '/password'), 'utf8'));
   const [response] = await Promise.all([customers(200), page.locator('#kc-login').click()]);
   assert.deepEqual((await response.json()).items.map(item => item.name), ['Demo Web']);
   await visible('Demo Web');
   assert.equal(page.url(), base + '/customers');
   console.log('Anonymous 401, email sign-in and isolated customer list 200 passed');
 
+  if (!expiry) await checkMembership(page, response, owner);
+  if (owner) {
+    await click('Edytuj Demo Web');
+    await page.getByRole('button', { name: 'Zapisz', exact: true }).waitFor();
+    await click('Anuluj');
+    await visible('Demo Web');
+    await click('Wyloguj się');
+    await visible('Zaloguj się, aby');
+    await page.close();
+    return;
+  }
   if (expiry) {
     await page.getByRole('link', { name: 'Szukaj' }).click();
     await page.getByRole('searchbox').fill('Demo');
@@ -451,8 +501,9 @@ async function check(browser, expiry) {
 (async () => {
   const browser = await chromium.launch({ channel: 'chrome', args: ['--ignore-certificate-errors-spki-list=' + pin] });
   try {
-    await check(browser, true);
-    await check(browser, false);
+    await check(browser, 'owner');
+    await check(browser, 'expiry');
+    await check(browser, 'reader');
   } finally {
     await browser.close();
   }

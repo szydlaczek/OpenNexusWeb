@@ -12,7 +12,8 @@ if state.parent != Path('/tmp') or not state.name.startswith('web02.'):
 realm = json.loads((state / 'web-realm.json').read_text())
 client = realm['clients'][1]
 tenant = client['protocolMappers'][1]['config']['claim.value']
-reader = realm['users'][1]['id']
+reader, = (user['id'] for user in realm['users'] if user['username'] == 'dev')
+admin, = (user['id'] for user in realm['users'] if user['username'] == 'demo-admin')
 issuer = 'https://localhost:8443/realms/web'
 
 kc = http.client.HTTPSConnection('localhost', 8443, context=ssl.create_default_context(cafile=str(state / 'tls.crt')))
@@ -34,6 +35,9 @@ def api(path, data, method='POST'):
 
 if len(sys.argv) == 2:
     api('tenants', dict(id=tenant, name='Web Demo'))
+    # Only the newly created demo tenant, before any custom roles exist.
+    owner, = (role for role in api('roles', None, 'GET')['items'] if role['isOwner'])
+    api('memberships', dict(issuer=issuer, subject=admin, displayName='Demo Owner', roleIds=[owner['id']]))
     role = api('roles', dict(name='Reader', permissions=['customers.read']))
     api('memberships', dict(issuer=issuer, subject=reader, displayName='Dev', roleIds=[role['id']]))
     api('customers', dict(name='Demo Web', status='Lead', customFields={}))
@@ -113,4 +117,5 @@ elif sys.argv[2] == 'isolation-fixture':
                                            "CustomFields","TenantId","CreatedAt","UpdatedAt")
         VALUES (gen_random_uuid(),'Foreign task','Task','Planned','{foreign}',1,'{{}}','{other}',now(),now());
     """)
+    (state / 'foreign-tenant').write_text(other)
     (state / 'foreign-customer').write_text(foreign)

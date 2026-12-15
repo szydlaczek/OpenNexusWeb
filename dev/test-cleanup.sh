@@ -18,9 +18,11 @@ set -eu
 [[ $PWD == /tmp/web02.* ]]
 echo "$PWD" >"$sandbox/path"
 if [[ $0 == */python3 ]]; then
-  touch password web-realm.json
+  touch password admin-password web-realm.json
 else
-  [[ -s password && -s web-realm.json && -s env ]]
+  [[ -s password && -s admin-password && -s web-realm.json && -s env ]]
+  [[ $(stat -c %a .) == 700 && $(stat -c %a admin-password) == 600 ]]
+  ! cmp -s password admin-password || exit 1
   touch tls.key
 fi
 exit 42
