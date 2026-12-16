@@ -17,7 +17,7 @@ Open [127.0.0.1:4200](http://127.0.0.1:4200/). At a width of 320 CSS pixels, che
 
 ## Static runtime image
 
-This image serves the Angular shell only. Sign-in is disabled in the production build. It cannot access CRM data. The existing development login remains restricted to the local development server.
+The image serves the Angular shell with sign-in disabled by default. Staging sign-in requires HTTPS and the explicit public configuration below. The separate development login remains restricted to the development build at `http://127.0.0.1:4200`.
 
 From a clean checkout, build the production assets before packaging them. Docker receives only the selected browser files and the Nginx configuration. No credentials, build arguments or environment configuration are needed.
 
@@ -32,7 +32,22 @@ docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m --cap-drop AL
 
 Open [Customers](http://127.0.0.1:8080/customers) directly to check the unavailable login message. The non-root server listens on port 8080. It serves the SPA for client routes and returns 404 for missing assets and reserved `/api` and `/auth` paths. The HTTP smoke uses a temporary loopback port and removes its container. CI also runs `bash runtime/smoke.sh --browser` with Playwright and Chrome to verify navigation and the disabled login.
 
-The next PR will cover staging identity on HTTPS with explicit public realm and client settings, fixed same-origin `/auth` and `/api` paths, and tests against disposable Keycloak. Missing or invalid settings must leave authentication disabled. Routing, TLS, publication and deployment are separate work.
+## Staging identity over HTTPS
+
+Mount a read-only public file at `/srv/web/staging.json` in the image. Serve it as JSON at `/staging.json` without authentication or redirects. Use exactly these keys, replacing the sample identifiers with the public realm and client names.
+
+```json
+{"enabled":true,"realm":"sample","clientId":"panel"}
+```
+
+Identifiers are 1–64 ASCII letters, digits, underscores or hyphens, starting with a letter or digit. Missing, disabled, malformed or extra settings leave login disabled. Never put secrets, certificates, credentials, URLs or tokens in this file. Query parameters cannot supply settings. The production build excludes the local development identity module.
+
+- Let `O` be the exact public HTTPS origin, including any non-default port. Use a trusted certificate with the IP address in its SAN for IP-based access. Accept only the configured Host at the edge. Terminate TLS there, replace forwarded headers from clients and restrict trusted proxies.
+- Route `O/auth/` to Keycloak with the prefix preserved and its external hostname set to `O/auth`. Route `O/api/` to the API with the prefix and Authorization header preserved. Keep tokens, codes, bodies and sensitive query parameters out of logs. Serve other paths including `/callback` from the Web image. Without external routes the image returns 404 for both service prefixes.
+- Configure a public OpenID Connect client with standard authorization code flow, PKCE S256, fragment response mode, no implicit flow or password grant. Register only `O/callback` for login, `O/customers` for post-logout redirect and `O` for Web Origins. Logout uses POST. For the loopback test these URIs are `https://127.0.0.1:18443/callback` and `https://127.0.0.1:18443/customers`.
+- **Keep the issuer stable.** The API must validate the exact issuer `O/auth/realms/<realm>` and its API audience. Directory matches the exact issuer and subject (`iss`, `sub`). Replacing an IP with a domain changes the issuer. Plan an explicit identity and membership migration before switching, even when the realm and usernames stay the same.
+
+The browser smoke also needs Docker, OpenSSL, curl and free loopback port 18443. It runs the production image and a disposable HTTPS Keycloak behind a test-only TLS proxy. Chrome trusts only the additional ephemeral certificate key via an SPKI pin. It checks malformed settings, HTTP rejection, sign-in, issuer, same-origin bearer delivery and logout. The API request deliberately receives 404. Verified staging API access with a database and Directory membership remains a separate integration step.
 
 ## Verify the workspace
 
