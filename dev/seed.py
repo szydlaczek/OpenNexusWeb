@@ -174,12 +174,16 @@ elif sys.argv[2] == 'isolation-fixture':
             RETURNING "TenantId","PipelineId","Id"
         )
         INSERT INTO sales.opportunities ("Id","Title","Description","PipelineId","StageId","Amount","Currency","Probability",
-            "Status","ExpectedCloseOn","Version","CustomFields","CreatedAt","UpdatedAt","TenantId")
+            "Status","ExpectedCloseOn","ClosedAt","LostReason","Version","CustomFields","CreatedAt","UpdatedAt","TenantId")
         SELECT CASE WHEN "TenantId" = '{other}' THEN '{foreign_opportunity}'::uuid ELSE gen_random_uuid() END,
             CASE WHEN "TenantId" = '{other}' THEN 'Foreign deal' ELSE 'Demo deal ' || n END,
             CASE WHEN n = 21 THEN 'Demo <b>text</b>' END,
-            "PipelineId","Id",100,'PLN',50,'Open',date '2030-01-01' + n,1,'{{}}',now(),now(),"TenantId"
-        FROM stages CROSS JOIN generate_series(1, 21) AS numbers(n)
+            "PipelineId","Id",100,'PLN',
+            CASE WHEN "TenantId" = '{other}' THEN 0 WHEN n = 22 THEN 100 ELSE 50 END,
+            CASE WHEN "TenantId" = '{other}' THEN 'Lost' WHEN n = 22 THEN 'Won' ELSE 'Open' END,
+            date '2030-01-01' + n, CASE WHEN "TenantId" = '{other}' OR n = 22 THEN now() END,
+            CASE WHEN "TenantId" = '{other}' THEN 'Fixture' END,1,'{{}}',now(),now(),"TenantId"
+        FROM stages CROSS JOIN generate_series(1, 22) AS numbers(n)
         WHERE "TenantId" <> '{other}' OR n = 1;
     """)
     (state / 'foreign-opportunity').write_text(foreign_opportunity)

@@ -14,6 +14,16 @@ import { OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecor
       @if (session.state() === 'authenticated') {
         <button avButton variant="secondary" (click)="session.logout()">Wyloguj się</button>
         @let result = page();
+        @if (!detail() && result !== 'denied') {
+          <label>Status
+            <select #filter [value]="status" (change)="changeStatus(filter.value)">
+              <option value="">Wszystkie</option>
+              <option value="Open">Otwarte</option>
+              <option value="Won">Wygrane</option>
+              <option value="Lost">Przegrane</option>
+            </select>
+          </label>
+        }
         @if (detail(); as view) {
           <button avButton variant="secondary" (click)="load(current)">Wróć do szans sprzedaży</button>
           @if (view === 'loading') {
@@ -43,7 +53,7 @@ import { OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecor
         } @else {
           @let count = pages(result);
           @if (!result.totalCount) {
-            <p role="status">Brak szans sprzedaży w tej firmie.</p>
+            <p role="status">{{ status ? 'Brak szans pasujących do wybranego statusu.' : 'Brak szans sprzedaży w tej firmie.' }}</p>
           } @else if (result.page > count) {
             <p role="status">Ta strona jest już pusta. Wróć na poprzednią stronę.</p>
           } @else {
@@ -84,6 +94,7 @@ export class Opportunities {
   protected readonly page = signal<OpportunityPage | 'denied' | 'error' | null>(null);
   protected readonly validRecordId = validRecordId;
   protected readonly detail = signal<OpportunityDetail | 'loading' | 'missing' | 'error' | null>(null);
+  protected status: OpportunityRow['status'] | '' = '';
   protected current = 1;
   private revision = 0;
   private request?: AbortController;
@@ -91,12 +102,19 @@ export class Opportunities {
   constructor() {
     effect(() => {
       this.revision = this.session.identityRevision();
+      this.status = '';
       this.detail.set(null);
       this.request?.abort();
       this.page.set(null);
       if (this.session.state() === 'authenticated') void this.load(1);
     });
     inject(DestroyRef).onDestroy(() => this.request?.abort());
+  }
+
+  protected changeStatus(value: string) {
+    if (value !== '' && value !== 'Open' && value !== 'Won' && value !== 'Lost') return;
+    this.status = value;
+    void this.load(1);
   }
 
   protected pages(result: OpportunityPage) {
@@ -115,6 +133,7 @@ export class Opportunities {
     if (request.signal.aborted || this.revision !== this.session.identityRevision() ||
         this.session.state() !== 'authenticated') return;
     if (result === 'denied') {
+      this.status = '';
       this.detail.set(null);
       this.page.set('denied');
     } else {
@@ -129,8 +148,10 @@ export class Opportunities {
     const revision = this.session.identityRevision();
     this.current = number;
     this.page.set(null);
-    const result = await this.session.opportunities(number, request.signal).catch(() => 'error' as const);
-    if (!request.signal.aborted && revision === this.session.identityRevision() &&
-        this.session.state() === 'authenticated') this.page.set(result);
+    const result = await this.session.opportunities(number, this.status, request.signal).catch(() => 'error' as const);
+    if (request.signal.aborted || revision !== this.session.identityRevision() ||
+        this.session.state() !== 'authenticated') return;
+    if (result === 'denied') this.status = '';
+    this.page.set(result);
   }
 }

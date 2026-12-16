@@ -53,9 +53,11 @@ Expect exit 0 and the checks below at 320×640. The first Chrome session signs i
 
 ## Sales opportunities
 
-Choose **Szanse sprzedaży** after signing in. The [list endpoint](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Sales/Features/SalesEndpoints.cs) requires `sales.opportunities.read`. The list requests only page and page size and displays titles and statuses. The disposable isolation fixture creates 21 opportunities in the demo company and one in the other company. Chrome checks both pages with the single read permission, verifies that no other module is queried and confirms that a denied refresh clears the rows.
+Choose **Szanse sprzedaży** after signing in. The [list endpoint](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Sales/Features/SalesEndpoints.cs) requires `sales.opportunities.read`. Choose **Otwarte**, **Wygrane** or **Przegrane** to send `Open`, `Won` or `Lost` to the [server before counting and paging](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Sales/Features/Opportunities/OpportunityRequests.cs#L122-L128). **Wszystkie** omits the status parameter. Changing the selection resets the page to one. Paging, **Odśwież** and returning from details retain the selection.
 
-Use **Otwórz** to read a fresh opportunity by ID with the same read grant. The description is plain text and the expected closing date is a calendar day independent of the browser time zone. **Wróć do szans sprzedaży** requests the same page again. The smoke opens the last row on page two, checks a foreign ID directly for 404 and revokes access before reopening the row.
+The disposable isolation fixture creates 21 open opportunities and one win in the demo company. The only lost opportunity belongs to another company, so **Przegrane** shows no matches. Chrome checks both pages with the single read permission, verifies that no other module is queried and confirms that a denied refresh clears the rows.
+
+Use **Otwórz** to read a fresh opportunity by ID with the same read grant. The description is plain text and the expected closing date is a calendar day independent of the browser time zone. **Wróć do szans sprzedaży** requests the same page again. The smoke opens the last open opportunity on page two, checks a foreign ID directly for 404 and revokes access before reopening the row.
 
 ## Contact creation
 

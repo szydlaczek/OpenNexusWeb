@@ -55,6 +55,67 @@ describe('Sales opportunities', () => {
   const detail = { ...selected, title: 'Aktualna', status: 'Won', expectedCloseOn: '2028-02-29',
     description: '<b>Opis</b>\nTekst' };
 
+  function select(status: string) {
+    const filter = root.querySelector('select')!;
+    filter.value = status;
+    filter.dispatchEvent(new Event('change'));
+  }
+
+  it('resets from page two, pages and refreshes with the filter, then clears it', async () => {
+    const won = { ...selected, status: 'Won' };
+    request.mockResolvedValueOnce(page()).mockResolvedValueOnce(page(2))
+      .mockResolvedValueOnce(page(1, [won])).mockResolvedValueOnce(page(2, [won]))
+      .mockResolvedValueOnce(page(2, [{ ...won, title: 'Odświeżona' }])).mockResolvedValueOnce(Response.json(detail))
+      .mockResolvedValueOnce(page(2, [won])).mockResolvedValueOnce(page());
+    render();
+    await visible('Strona 1');
+    click('Następna');
+    await visible('Strona 2');
+    select('Won');
+    await visible('Wygrana');
+    expect(root.textContent).toContain('Strona 1');
+    click('Następna');
+    await visible('Strona 2');
+    click('Odśwież');
+    await visible('Odświeżona');
+    await visible('Strona 2');
+    click('Otwórz');
+    await visible('Aktualna');
+    click('Wróć do szans sprzedaży');
+    await visible('Strona 2');
+    expect(root.querySelector('select')?.value).toBe('Won');
+    select('');
+    await visible('Otwarta');
+    expect(root.textContent).toContain('Strona 1');
+    expect(request.mock.calls.map(([url]) => url.split('/opportunities')[1])).toEqual([
+      '?page=1&pageSize=20', '?page=2&pageSize=20', '?page=1&pageSize=20&status=Won',
+      '?page=2&pageSize=20&status=Won', '?page=2&pageSize=20&status=Won', '/' + id,
+      '?page=2&pageSize=20&status=Won', '?page=1&pageSize=20',
+    ]);
+  });
+
+  it('ignores a late filter result and distinguishes no matches from an empty company', async () => {
+    let finish!: (response: Response) => void;
+    request.mockResolvedValueOnce(page()).mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; }))
+      .mockResolvedValueOnce(page(1, [], 0)).mockResolvedValueOnce(page(1, [], 0));
+    render();
+    await visible('Oferta');
+    select('Open');
+    await visible('Pobieranie');
+    select('Lost');
+    await visible('Brak szans pasujących');
+    expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(request.mock.calls[2][0]).toMatch(/&status=Lost$/);
+    finish(page());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(root.textContent).not.toMatch(/Oferta|w tej firmie/);
+    client.tokenParsed.tenant_id = 'second';
+    client.onAuthRefreshSuccess();
+    await visible('Brak szans sprzedaży w tej firmie');
+    expect(root.querySelector('select')?.value).toBe('');
+    expect(request.mock.calls[3][0]).toMatch(/[?]page=1&pageSize=20$/);
+  });
+
   it('reads fresh plain text and a calendar date, then re-fetches page two', async () => {
     vi.stubEnv('TZ', 'America/Los_Angeles');
     request.mockResolvedValueOnce(page()).mockResolvedValueOnce(page(2, [selected]))
