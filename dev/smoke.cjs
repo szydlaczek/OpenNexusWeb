@@ -161,6 +161,69 @@ async function checkPipelineScope(page, click, visible) {
   console.log('Pipeline scope: independent grants, no fallback, two pipelines, paging, status, detail return and clear passed');
 }
 
+async function checkOpportunityCreation(page, click, visible) {
+  const endpoint = base + '/api/sales/opportunities';
+  const writes = [];
+  const track = request => {
+    if (request.url().startsWith(endpoint) && request.method() === 'POST') writes.push(request);
+  };
+  page.on('request', track);
+  grant('opportunity-creator');
+  const [list] = await Promise.all([
+    page.waitForResponse(base + '/api/sales/pipelines?page=1&pageSize=20'),
+    page.getByRole('link', { name: 'Lejki sprzedaży', exact: true }).click(),
+  ]);
+  const pipeline = (await list.json()).items.find(item => item.name === 'Local 01');
+  const stage = pipeline.stages.find(item => item.name === 'Agreement');
+  assert.ok(pipeline.isActive && stage.isActive);
+  const scoped = endpoint + '?page=1&pageSize=20&pipelineId=' + pipeline.id;
+  const form = page.locator('app-opportunity-form form');
+  const title = form.getByRole('textbox', { name: 'Tytuł', exact: true });
+  async function fill(value) {
+    await click('Dodaj szansę: Local 01');
+    await form.getByRole('combobox', { name: 'Etap', exact: true }).selectOption({ label: stage.name });
+    await title.fill(value);
+    await form.getByRole('textbox', { name: 'Kwota', exact: true }).fill('1450,05');
+    await form.getByRole('combobox', { name: 'Waluta', exact: true }).selectOption('EUR');
+  }
+  const post = () => page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'POST');
+  await fill('Local offer');
+  const [created, denied] = await Promise.all([
+    post(), page.waitForResponse(scoped), page.getByRole('button', { name: 'Zapisz szansę' }).dblclick(),
+  ]);
+  assert.equal(created.status(), 201);
+  assert.equal(denied.status(), 403);
+  await visible('Szansa została zapisana.');
+  await visible('Brak uprawnień do odczytu szans');
+  const profile = await page.request.get('http://127.0.0.1:5080/api/me', {
+    headers: { Authorization: await created.request().headerValue('authorization') }, maxRedirects: 0,
+  });
+  assert.deepEqual((await profile.json()).permissions.sort(), ['sales.opportunities.create', 'sales.pipelines.read']);
+  assert.equal(writes.length, 1);
+  const expected = { title: 'Local offer', amount: 1450.05, currency: 'EUR', pipelineId: pipeline.id, stageId: stage.id };
+  assert.deepEqual(writes[0].postDataJSON(), expected);
+  const location = created.headers().location;
+  assert.match(location, /^\/api\/sales\/opportunities\/[a-f0-9-]{36}$/i);
+  await click('Wróć do lejków');
+  await fill('Denied offer');
+  grant('sales-reader');
+  const [refused] = await Promise.all([post(), click('Zapisz szansę')]);
+  assert.equal(refused.status(), 403);
+  await visible('Brak uprawnień do dodania szansy');
+  assert.equal(await title.inputValue(), 'Denied offer');
+  await click('Wróć do lejków');
+  const [read] = await Promise.all([page.waitForResponse(scoped), click('Pokaż szanse: Local 01')]);
+  assert.equal(read.status(), 200);
+  const result = await read.json();
+  assert.equal(result.totalCount, 1);
+  assert.equal(location, '/api/sales/opportunities/' + result.items[0].id);
+  for (const [field, value] of Object.entries(expected)) assert.equal(result.items[0][field], value);
+  await visible('Local offer');
+  assert.equal(writes.length, 2);
+  page.off('request', track);
+  console.log('Opportunity creation: one POST, active stage, 201 with list denial, revoked create 403 and persisted values passed');
+}
+
 async function check(browser, scenario) {
   const owner = scenario === 'owner';
   const expiry = scenario === 'expiry';
@@ -437,6 +500,7 @@ async function check(browser, scenario) {
     ].map(path => ['GET', path]));
     console.log('Opportunities read only, two isolated pages, no related requests and revoked 403 passed');
     await checkPipelineScope(page, click, visible);
+    await checkOpportunityCreation(page, click, visible);
   } finally {
     grant('allow');
   }

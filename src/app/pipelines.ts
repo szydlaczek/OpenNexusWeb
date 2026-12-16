@@ -3,11 +3,12 @@ import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
 import { RouterLink } from '@angular/router';
 import { Opportunities } from './opportunities';
-import { PipelinePage, Session, validRecordId } from './session';
+import { OpportunityForm, selectable } from './opportunity-form';
+import { PipelinePage, PipelineRow, Session, validRecordId } from './session';
 
 @Component({
   selector: 'app-pipelines',
-  imports: [AvButton, AvMessage, RouterLink, Opportunities],
+  imports: [AvButton, AvMessage, RouterLink, Opportunities, OpportunityForm],
   styleUrl: './customers.scss',
   styles: `
     ul > li { align-items: flex-start; }
@@ -15,7 +16,11 @@ import { PipelinePage, Session, validRecordId } from './session';
     ol li { display: list-item; padding: 0; border: none; }
   `,
   template: `
-    @if (scope(); as selected) {
+    @if (draft(); as item) {
+      <app-opportunity-form [pipeline]="item" [revision]="revision"
+        (cancelled)="load(current)" (created)="showSaved(item)" />
+    } @else if (scope(); as selected) {
+      @if (selected.saved) { <p role="status">Szansa została zapisana.</p> }
       <p>Zakres: wybrany lejek sprzedaży</p>
       <nav aria-label="Zakres szans">
         <a routerLink="/opportunities">Wszystkie szanse sprzedaży</a>
@@ -51,11 +56,15 @@ import { PipelinePage, Session, validRecordId } from './session';
                     <strong>{{ item.name }}</strong>
                     @if (item.stages.length) {
                       <ol aria-label="Etapy">
-                        @for (name of item.stages; track $index) { <li>{{ name }}</li> }
+                        @for (stage of item.stages; track $index) { <li>{{ stage.name }}</li> }
                       </ol>
                     }
                   </div>
                   <span>{{ item.isActive ? 'Aktywny' : 'Nieaktywny' }}</span>
+                  @if (selectable(item)) {
+                    <button avButton [attr.aria-label]="'Dodaj szansę: ' + item.name"
+                      (click)="open(item, true)">Dodaj szansę</button>
+                  }
                   @if (validRecordId(item.id)) {
                     <button avButton variant="secondary" [attr.aria-label]="'Pokaż szanse: ' + item.name"
                       (click)="open(item)">Pokaż szanse</button>
@@ -87,14 +96,17 @@ export class Pipelines {
   protected readonly session = inject(Session);
   protected readonly page = signal<PipelinePage | 'denied' | 'error' | null>(null);
   protected readonly validRecordId = validRecordId;
-  protected readonly scope = signal<{ id: string; revision: number } | null>(null);
-  private revision = 0;
+  protected readonly selectable = selectable;
+  protected readonly draft = signal<PipelineRow | null>(null);
+  protected readonly scope = signal<{ id: string; revision: number; saved?: boolean } | null>(null);
+  protected revision = 0;
   protected current = 1;
   private request?: AbortController;
 
   constructor() {
     effect(() => {
       this.revision = this.session.identityRevision();
+      this.draft.set(null);
       this.scope.set(null);
       this.request?.abort();
       this.page.set(null);
@@ -107,15 +119,25 @@ export class Pipelines {
     return Math.ceil(result.totalCount / result.pageSize);
   }
 
-  protected open(item: PipelinePage['items'][number]) {
+  protected open(item: PipelineRow, create = false) {
     const page = this.page();
     if (!page || typeof page === 'string' || !page.items.includes(item) || !validRecordId(item.id) ||
         this.revision !== this.session.identityRevision() || this.session.state() !== 'authenticated') return;
+    if (create && !selectable(item)) return;
     this.page.set(null);
-    this.scope.set({ id: item.id, revision: this.revision });
+    if (create) this.draft.set(item);
+    else this.scope.set({ id: item.id, revision: this.revision });
+  }
+
+  protected showSaved(item: PipelineRow) {
+    if (this.draft() !== item || this.revision !== this.session.identityRevision() ||
+        this.session.state() !== 'authenticated') return;
+    this.draft.set(null);
+    this.scope.set({ id: item.id, revision: this.revision, saved: true });
   }
 
   protected async load(number: number) {
+    this.draft.set(null);
     this.scope.set(null);
     this.request?.abort();
     const request = this.request = new AbortController();

@@ -128,9 +128,13 @@ Send the selected status to the list endpoint before paging. Reset to page one o
 
 Open “Lejki sprzedaży” with `sales.pipelines.read`. Page through pipeline names, active states and stage names in API order. The list requires no opportunity lookup. Clear results on denial or session change.
 
-### WEB-31 — Open opportunities for a selected pipeline (In review)
+### WEB-31 — Open opportunities for a selected pipeline (Done, [PR #36](https://github.com/szydlaczek/OpenNexusWeb/pull/36))
 
 Select a pipeline on the current page. Keep its validated ID in memory and request opportunities with `pipelineId` and the independent `sales.opportunities.read` permission. Preserve the selection across paging, status changes, refresh and detail return. [Verify isolation and explicit clearing](dev/README.md#sales-pipelines).
+
+### WEB-32 — Create an opportunity in an active pipeline (In review)
+
+Choose an active stage from the current pipeline page and submit a title, amount and currency. Keep the draft after validation or permission errors. Show a confirmed creation independently of access to the refreshed list. [Test creation and revoked access](dev/README.md#creating-an-opportunity).
 
 Deletion and a configurable custom fields UI remain out of scope.
 
