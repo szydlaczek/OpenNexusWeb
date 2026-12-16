@@ -20,6 +20,9 @@
           },
           "configurations": {
             "production": {
+              "fileReplacements": [
+                { "replace": "src/app/identity.ts", "with": "src/app/staging.ts" }
+              ],
               "outputHashing": "all",
               "budgets": [
                 { "type": "initial", "maximumWarning": "500kB", "maximumError": "1MB" }

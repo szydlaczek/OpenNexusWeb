@@ -1,11 +1,9 @@
-import { Injectable, InjectionToken, inject, isDevMode, signal } from '@angular/core';
+import { Injectable, InjectionToken, inject, signal } from '@angular/core';
 import Keycloak from 'keycloak-js';
+import { createIdentity, origin } from './identity';
 
-const origin = 'http://127.0.0.1:4200';
-export const IDENTITY = new InjectionToken<Keycloak | null>('Local Keycloak', {
-  factory: () => isDevMode() && location.origin === origin
-    ? new Keycloak({ url: 'https://localhost:8443', realm: 'web', clientId: 'web' })
-    : null,
+export const IDENTITY = new InjectionToken<Keycloak | null | Promise<Keycloak | null>>('Keycloak', {
+  factory: createIdentity,
 });
 
 type State = 'unconfigured' | 'anonymous' | 'authenticated' | 'expired' | 'failed';
@@ -137,16 +135,20 @@ export type CustomerPage = Page<{ id: string; name: string; email: string | null
 
 @Injectable({ providedIn: 'root' })
 export class Session {
-  private readonly client = inject(IDENTITY);
+  private readonly identity = inject(IDENTITY);
+  private client: Keycloak | null = null;
   readonly state = signal<State>('unconfigured');
 
   // Invalidate in-memory searches even when a new login keeps the authenticated state.
   readonly identityRevision = signal(0);
 
   async initialize() {
-    const client = this.client;
-    if (!client) return;
     const callback = location.pathname === '/callback';
+    const client = this.client = await this.identity;
+    if (!client) {
+      if (callback) history.replaceState(null, '', '/customers');
+      return;
+    }
     client.onAuthRefreshSuccess = () => this.identityRevision.update(value => value + 1);
     client.onTokenExpired = () => this.expire();
     try {

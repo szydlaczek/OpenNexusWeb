@@ -2,6 +2,10 @@
 # Run from the repository root after the production build.
 set -euo pipefail
 assets=dist/open-nexus-web/browser
+if grep -Fq -e '127.0.0.1:4200' -e 'localhost:8443' "$assets"/*.js; then
+  echo 'Local development endpoint found in the production bundle' >&2
+  exit 1
+fi
 image=$(docker build -q .)
 container=$(docker run -d --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m \
   --cap-drop ALL --security-opt no-new-privileges -p 127.0.0.1::8080 "$image")
@@ -31,4 +35,5 @@ echo 'Static runtime passed on loopback: SPA routes, production assets and reser
 
 if [[ ${1:-} == --browser ]]; then
   node runtime/check-browser.cjs "$base"
+  bash runtime/staging-smoke.sh "$image"
 fi

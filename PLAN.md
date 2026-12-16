@@ -152,9 +152,13 @@ Move the four standalone [sales scenarios](e2e/sales.cjs) into one module. [The 
 
 Confirm Won → Open or Lost → Open from current details when metadata grants both update and reopening. Verify the new version, cleared closing data and stage probability on [fresh reads](dev/README.md#reopening-an-opportunity).
 
-### WEB-37 — Package the static runtime (In review)
+### WEB-37 — Package the static runtime (Done, [PR #42](https://github.com/szydlaczek/OpenNexusWeb/pull/42))
 
-Serve the production shell from a non-root image. Check [SPA routes and disabled login](README.md#static-runtime-image) on loopback. A separate PR will verify HTTPS staging identity with fixed same-origin paths and disposable Keycloak.
+Serve the production shell from a non-root image. Check [SPA routes and disabled login](README.md#static-runtime-image) on loopback.
+
+### WEB-38 — Enable explicit staging identity (In review)
+
+Verify [HTTPS sign-in and logout](README.md#staging-identity-over-https) with a public configuration, fixed same-origin paths and disposable Keycloak. Next, exercise the same edge with the real API, database and Directory membership.
 
 Deletion and a configurable custom fields UI remain out of scope.
 
