@@ -84,6 +84,7 @@ async function check(browser, scenario) {
     const documentSpec = await spec.json();
     assert.ok(documentSpec.paths['/api/search'].post);
     assert.ok(documentSpec.paths['/api/activities/{id}/complete'].post.responses['409']);
+    assert.ok(documentSpec.paths['/api/activities/{id}/reopen'].post.responses['409']);
     const edit = documentSpec.paths['/api/contacts/{id}/basic-details'].put;
     assert.ok(edit.responses['409']);
     const ref = edit.requestBody.content['application/json'].schema.$ref;
@@ -375,6 +376,7 @@ async function check(browser, scenario) {
     const unexpected = [];
     const standalonePosts = [];
     const completions = [];
+    const reopens = [];
     const operations = base + '/api/metadata/entities/activities.activity/operations';
     const detailReads = [];
     const checkActivityRequest = r => {
@@ -383,6 +385,10 @@ async function check(browser, scenario) {
         return;
       }
       if (r.url() === operations && r.method() === 'GET') return;
+      if (r.url().startsWith(endpoint + '/') && r.url().endsWith('/reopen') && r.method() === 'POST') {
+        reopens.push([r.url(), r.postDataJSON()]);
+        return;
+      }
       if (r.url().startsWith(endpoint + '/') && r.url().endsWith('/complete') && r.method() === 'POST') {
         completions.push([r.url(), r.postDataJSON()]);
         return;
@@ -507,10 +513,11 @@ async function check(browser, scenario) {
     console.log('Standalone activity 403 without write, retained draft, create/read only, one unlinked 201 and filtered readback passed');
 
     const planned = { kind: 'Task', status: 'Planned' };
-    const task = { ...standalone, ...planned, subject: 'Standalone task' };
+    const task = { ...standalone, ...planned, subject: 'Standalone task', description: 'Check invoice' };
     await click('Dodaj aktywność');
     await select('Typ aktywności', 'Task');
     await note.fill(task.subject);
+    await page.getByLabel('Opis', { exact: true }).fill(task.description);
     await page.locator('input[type=datetime-local]').fill('2024-07-01T12:30');
     const [createdTask] = await Promise.all([notePost(), activities(() => submit.click(), null, 1,
       { kind: 'Note', status: 'Planned' }, 2, [standalone.subject, 'Contact only'])]);
@@ -584,6 +591,49 @@ async function check(browser, scenario) {
     await activities(() => click('Odśwież'), null, 1, planned, 20, first);
     assert.deepEqual(completions.slice(1), [[completion(other.id), version], [completion(other.id), version]]);
     console.log('Task completion revoked 403, concurrent 409 and manual review without retry passed');
+
+    const reopenButton = name => page.getByRole('button', { name: 'Otwórz ponownie: ' + name, exact: true });
+    const reopenUrl = id => endpoint + '/' + id + '/reopen';
+    const completedFilter = { kind: 'Task', status: 'Completed', ...throughJanuary };
+    await activities(() => dueDay.fill('2030-01-31'), null, 1, { ...planned, ...throughJanuary }, 20, first);
+    const [, concurrent] = await activities(() => select('Status', 'Completed'), null, 1,
+      completedFilter, 2, [task.subject, other.subject]);
+    await reopenButton(other.subject).waitFor();
+    grant('activities-only');
+    await reopenButton(other.subject).click();
+    await visible('Brak uprawnień do ponownego otwarcia zadania');
+    grant('activities-completer');
+    await activities(() => click('Odśwież'), null, 1, completedFilter, 2, [task.subject, other.subject]);
+    const [reopened] = await Promise.all([
+      page.waitForResponse(r => r.url() === reopenUrl(finished.id)),
+      activities(() => reopenButton(task.subject).evaluate(b => { b.click(); b.click(); }), null, 1,
+        completedFilter, 1, [other.subject]),
+    ]);
+    assert.equal(reopened.status(), 200);
+    await visible('Ponownie otwarto zadanie');
+    assert.equal(await dueDay.inputValue(), '2030-01-31');
+    await reopenButton(other.subject).waitFor();
+    const staleVersion = { expectedVersion: concurrent.version };
+    const competing = await page.request.post(reopenUrl(other.id), { ...local, data: staleVersion });
+    assert.equal(competing.status(), 200);
+    const [lost] = await Promise.all([
+      page.waitForResponse(r => r.url() === reopenUrl(other.id)), reopenButton(other.subject).click(),
+    ]);
+    assert.equal(lost.status(), 409);
+    await visible('Odśwież listę i sprawdź aktualny stan zadania');
+    assert.equal(await reopenButton(other.subject).count(), 0);
+    await activities(() => click('Odśwież'), null, 1, completedFilter, 0, []);
+    const [restored] = await activities(() => select('Status', 'Planned'), null, 1,
+      { ...planned, ...throughJanuary }, 22, [task.subject, other.subject, ...first.slice(0, 18)]);
+    assert.equal(restored.id, finished.id);
+    assert.equal(restored.status, 'Planned');
+    assert.equal(restored.version, finished.version + 1);
+    assert.equal(restored.completedAt, null);
+    assert.equal(restored.description, task.description);
+    assert.equal(restored.dueAt, newTask.dueAt);
+    assert.deepEqual(reopens, [[reopenUrl(other.id), staleVersion],
+      [reopenUrl(finished.id), { expectedVersion: finished.version }], [reopenUrl(other.id), staleVersion]]);
+    console.log('Reopen once without customer access, preserved description and deadline, cleared stamp, revoked 403 and stale 409 passed');
     grant('deny');
     const [revoked] = await Promise.all([
       page.waitForResponse(r => r.url().startsWith(endpoint + '?')), click('Odśwież'),

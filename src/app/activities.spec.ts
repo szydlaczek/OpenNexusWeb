@@ -43,7 +43,7 @@ describe('Activities directory', () => {
   const input = { subject: 'Szkic', kind: 'Task', status: 'Planned', description: null, dueAt: null } as const;
   const created = () => Response.json({ ...input, id, customerId: null, contactId: null }, { status: 201 });
 
-  describe('Task completion', () => {
+  describe('Task transitions', () => {
     const task = { ...row, id, version: 4, kind: 'Task', subject: 'Raport' };
     const action = 'Oznacz jako ukończone';
     const operation = {
@@ -57,6 +57,57 @@ describe('Activities directory', () => {
     const tasks = (items: object[] = [task], page = 1) => Response.json({ items, page, pageSize: 20, totalCount: 21 });
     const completed = () => Response.json({ ...task, status: 'Completed', version: 5, completedAt: '2030-01-01T00:00:00Z' });
 
+    const reopen = { ...operation, key: 'reopen', route: '/api/activities/{id}/reopen',
+      allowedRecordStatuses: ['Completed'], transitions: [{ from: 'Completed', to: 'Planned' }] };
+    const finished = { ...task, status: 'Completed' };
+    const again = 'Otwórz ponownie';
+
+    it.each([[operation], [reopen, reopen], [{ ...reopen, isGranted: false }],
+      [{ ...reopen, transitions: [{ from: 'Completed', to: 'InProgress' }] }]].map(operations => ({ operations })))(
+      'requires a distinct, unambiguous reopen capability %#', async ({ operations }) => {
+        request.mockResolvedValueOnce(tasks([finished])).mockResolvedValueOnce(meta(operations));
+        render();
+        await visible('Raport');
+        expect(root.textContent).not.toContain(again);
+        expect(root.textContent).not.toContain(action);
+      });
+
+    it('only reopens a completed task and keeps page two under Completed', async () => {
+      const rows = [finished, { ...finished, id: id.slice(0, -1) + '2', kind: 'Note' },
+        { ...finished, id: id.slice(0, -1) + '3', status: 'Cancelled' }];
+      request.mockResolvedValueOnce(page()).mockResolvedValueOnce(tasks(rows)).mockResolvedValueOnce(meta([reopen]))
+        .mockResolvedValueOnce(tasks(rows, 2)).mockResolvedValueOnce(meta([reopen]))
+        .mockResolvedValueOnce(Response.json({ ...task, version: 5, completedAt: null }))
+        .mockResolvedValueOnce(Response.json({ page: 2, pageSize: 20, totalCount: 20, items: [] }));
+      render();
+      await visible('Telefon');
+      select(1, 'Completed');
+      await visible(again);
+      click('Następna');
+      await visible('Strona 2');
+      await visible(again);
+      expect(root.querySelectorAll('[aria-label^="Otwórz ponownie"]')).toHaveLength(1);
+      click(again);
+      click(again);
+      await visible('Ponownie otwarto zadanie');
+      await visible('Strona 2');
+      expect(request.mock.calls[5][0]).toBe('http://127.0.0.1:4200/api/activities/' + id + '/reopen');
+      expect(request.mock.calls[5][1]).toMatchObject({ method: 'POST', body: '{"expectedVersion":4}' });
+      expect(request.mock.calls[6][0]).toContain('?page=2&pageSize=20&status=Completed');
+      expect(request).toHaveBeenCalledTimes(7);
+    });
+
+    it('requires explicit review if the completion stamp is not cleared', async () => {
+      request.mockResolvedValueOnce(tasks([finished])).mockResolvedValueOnce(meta([reopen]))
+        .mockResolvedValueOnce(Response.json({ ...task, version: 5, completedAt: '2030-01-01T00:00:00Z' }));
+      render();
+      await visible(again);
+      click(again);
+      await visible('Nie udało się potwierdzić ponownego otwarcia');
+      expect(root.textContent).not.toContain(again);
+      expect(request).toHaveBeenCalledTimes(3);
+    });
+
     async function start() {
       request.mockResolvedValueOnce(tasks()).mockResolvedValueOnce(meta());
       render();
@@ -64,7 +115,7 @@ describe('Activities directory', () => {
     }
 
     it('requires an eligible row and a positive safe version', async () => {
-      const invalid = [{ kind: 'Note' }, { kind: 'Call' }, { kind: 'Meeting' }, { status: 'Completed' },
+      const invalid = [{ kind: 'Note' }, { kind: 'Call' }, { kind: 'Meeting' }, { kind: 'Meeting', status: 'Completed' },
         { status: 'Cancelled' }, { version: undefined }, { version: -1 }, { version: 0 }, { version: 1.5 },
         { version: Number.MAX_SAFE_INTEGER + 1 }, { id: '../x' }, { id: '00000000-0000-0000-0000-000000000000' }];
       request.mockResolvedValueOnce(tasks(invalid.map((value, index) => ({

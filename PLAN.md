@@ -84,9 +84,13 @@ Check the granted `complete` operation and the current Task status, ID and versi
 
 Add **Termin do (UTC)** to the global directory. Combine the inclusive end of the selected UTC day with kind and status. Reset paging on date changes and omit `dueBefore` when cleared. Verify the [midnight boundary](dev/README.md#activities-directory), undated records and filter retention after writes.
 
-### WEB-20 — Read activity details in the directory (In review)
+### WEB-20 — Read activity details in the directory (Done, [PR #25](https://github.com/szydlaczek/OpenNexusWeb/pull/25))
 
 Open a validated record via [GET /api/activities/{id}](https://github.com/szydlaczek/OpenNexusApi/blob/151544c12212954f36a40d2104cf5f640dd89f6f/api/src/Modules/Activities/Features/ActivityEndpoints.cs#L21) with only `activities.read`. Show the subject, kind, status, plain-text description and available UTC dates. Reload the same filtered page on return. Check [isolation and revocation](dev/README.md#activity-details) without related lookups.
+
+### WEB-21 — Reopen completed tasks (In review)
+
+Offer **Otwórz ponownie** only for completed tasks with a granted `reopen` operation. POST only the displayed version and refresh the same filtered page. Require explicit review after conflict or uncertain delivery. Verify [reopening](dev/README.md#task-completion) with only activity read and update permissions.
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 

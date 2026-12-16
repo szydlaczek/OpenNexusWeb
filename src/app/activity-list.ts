@@ -1,7 +1,7 @@
 import { Component, DestroyRef, inject, input, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
-import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, openTask, Session, validRecordId, validUtcDay } from './session';
+import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, taskAction, TaskAction, Session, validRecordId, validUtcDay } from './session';
 
 interface ActivityDetail {
   subject: string;
@@ -20,28 +20,30 @@ interface ActivityDetail {
     <section>
       <div class="filters" [hidden]="!!detail()">
         <label>Rodzaj
-          <select [disabled]="completing()" #kind (change)="filter(kind.value, status.value)">
+          <select [disabled]="!!pending()" #kind (change)="filter(kind.value, status.value)">
             <option value="">Wszystkie</option>
             @for (key of kindKeys; track key) { <option [value]="key">{{ kinds[key] }}</option> }
           </select>
         </label>
         <label>Status
-          <select [disabled]="completing()" #status (change)="filter(kind.value, status.value)">
+          <select [disabled]="!!pending()" #status (change)="filter(kind.value, status.value)">
             <option value="">Wszystkie</option>
             @for (key of statusKeys; track key) { <option [value]="key">{{ statuses[key] }}</option> }
           </select>
         </label>
         @if (customer() === null) {
           <label>Termin do (UTC)
-            <input #day type="date" min="0001-01-01" max="9999-12-31" [disabled]="completing()"
+            <input #day type="date" min="0001-01-01" max="9999-12-31" [disabled]="!!pending()"
               aria-describedby="due-help" [attr.aria-invalid]="invalidDay()" (input)="filterDay(day)" />
           </label>
           <small id="due-help">Do końca wybranego dnia UTC włącznie. Pomija aktywności bez terminu.</small>
         }
       </div>
       <div role="status">
-        @if (completing()) { Oznaczanie zadania jako ukończone… }
-        @else if (completed()) { Oznaczono zadanie jako ukończone. }
+        @if (pending() === 'complete') { Oznaczanie zadania jako ukończone… }
+        @else if (pending() === 'reopen') { Ponowne otwieranie zadania… }
+        @else if (success() === 'complete') { Oznaczono zadanie jako ukończone. }
+        @else if (success() === 'reopen') { Ponownie otwarto zadanie. }
       </div>
       @let result = page();
       @if (detail(); as view) {
@@ -94,27 +96,28 @@ interface ActivityDetail {
                 </div>
                 <span>{{ statuses[activity.status] }}</span>
                 @if (customer() === null && validRecordId(activity.id)) {
-                  <button avButton variant="secondary" [disabled]="completing() || creating()"
+                  <button avButton variant="secondary" [disabled]="!!pending() || creating()"
                     [attr.aria-label]="'Otwórz aktywność ' + activity.subject" (click)="open(activity)">Otwórz</button>
                 }
-                @if (allowed() && openTask(activity)) {
-                  <button avButton variant="secondary" [disabled]="completing() || creating()"
-                    [attr.aria-label]="'Oznacz jako ukończone: ' + activity.subject"
-                    (click)="complete(activity)">Oznacz jako ukończone</button>
+                @if (availableAction(activity); as action) {
+                  @let label = action === 'complete' ? 'Oznacz jako ukończone' : 'Otwórz ponownie';
+                  <button avButton variant="secondary" [disabled]="!!pending() || creating()"
+                    [attr.aria-label]="label + ': ' + activity.subject"
+                    (click)="changeTask(activity, action)">{{ label }}</button>
                 }
               </li>
             }
           </ul>
           @if (pages(result) > 1 || result.page > 1) {
             <nav aria-label="Strony aktywności">
-              <button avButton variant="secondary" [disabled]="completing() || result.page === 1"
+              <button avButton variant="secondary" [disabled]="!!pending() || result.page === 1"
                 (click)="load(result.page - 1)">Poprzednia</button>
-              <button avButton [disabled]="completing() || result.page >= pages(result)"
+              <button avButton [disabled]="!!pending() || result.page >= pages(result)"
                 (click)="load(result.page + 1)">Następna</button>
             </nav>
           }
         }
-        <button avButton variant="secondary" [disabled]="completing()" (click)="load()">Odśwież</button>
+        <button avButton variant="secondary" [disabled]="!!pending()" (click)="load()">Odśwież</button>
       }
     </section>
   `,
@@ -122,12 +125,11 @@ interface ActivityDetail {
 export class ActivityList {
   readonly customer = input.required<{ id: string } | null>();
   readonly creating = input(false);
-  readonly completing = signal(false);
+  readonly pending = signal<TaskAction | null>(null);
   readonly detail = signal<{ record?: ActivityDetail; error?: string } | null>(null);
   protected readonly validRecordId = validRecordId;
-  protected readonly openTask = openTask;
-  protected readonly allowed = signal(false);
-  protected readonly completed = signal(false);
+  protected readonly allowed = signal<TaskAction[]>([]);
+  protected readonly success = signal<TaskAction | null>(null);
   protected readonly warning = signal('');
   protected readonly page = signal<ActivityListPage | 'denied' | 'error' | 'review' | null>(null);
   private readonly session = inject(Session);
@@ -179,13 +181,13 @@ export class ActivityList {
 
   protected async open(row: ActivityRow) {
     const page = this.page();
-    if (this.customer() !== null || this.creating() || this.completing() || !validRecordId(row.id) ||
+    if (this.customer() !== null || this.creating() || this.pending() || !validRecordId(row.id) ||
         !page || typeof page === 'string' || !page.items.includes(row) ||
         this.session.identityRevision() !== this.revision || this.session.state() !== 'authenticated') return;
     this.request?.abort();
     const request = this.request = new AbortController();
-    this.allowed.set(false);
-    this.completed.set(false);
+    this.allowed.set([]);
+    this.success.set(null);
     this.page.set(null);
     this.detail.set({});
     try {
@@ -220,34 +222,40 @@ export class ActivityList {
     }
   }
 
-  protected async complete(row: ActivityRow) {
+  protected availableAction(row: ActivityRow) {
+    const action = taskAction(row);
+    return action && this.allowed().includes(action) ? action : null;
+  }
+
+  protected async changeTask(row: ActivityRow, action: TaskAction) {
     const page = this.page();
     const request = this.request;
     if (!page || typeof page === 'string' || !page.items.includes(row) || !request || request.signal.aborted ||
-        this.customer() !== null || !this.allowed() || !openTask(row) || this.creating() || this.completing() ||
+        this.customer() !== null || this.availableAction(row) !== action || this.creating() || this.pending() ||
         this.session.identityRevision() !== this.revision || this.session.state() !== 'authenticated') return;
-    this.completing.set(true);
-    this.completed.set(false);
-    const status = await this.session.completeTask(row, request.signal).catch(() => undefined);
+    this.pending.set(action);
+    this.success.set(null);
+    const status = await this.session.changeTask(row, action, request.signal).catch(() => undefined);
     if (request.signal.aborted || this.session.identityRevision() !== this.revision) return;
-    this.completing.set(false);
+    this.pending.set(null);
     if (status === 200) {
-      void this.load(this.current, true);
+      void this.load(this.current, action);
       return;
     }
-    this.allowed.set(false);
+    this.allowed.set([]);
+    const operation = action === 'complete' ? 'ukończenia' : 'ponownego otwarcia';
     this.warning.set(status === 409 ? 'Konflikt wersji lub stanu zadania.' :
-      status === 403 ? 'Brak uprawnień do ukończenia zadania.' :
+      status === 403 ? 'Brak uprawnień do ' + operation + ' zadania.' :
       status === 404 ? 'Nie znaleziono zadania lub operacja jest niedostępna.' :
-      'Nie udało się potwierdzić ukończenia zadania.');
+      'Nie udało się potwierdzić ' + operation + ' zadania.');
     this.page.set('review');
   }
 
-  async load(page = this.current, completed = false) {
-    if (this.completing()) return;
+  async load(page = this.current, success: TaskAction | null = null) {
+    if (this.pending()) return;
     this.detail.set(null);
-    this.completed.set(completed);
-    this.allowed.set(false);
+    this.success.set(success);
+    this.allowed.set([]);
     this.request?.abort();
     this.current = page;
     this.page.set(null);
@@ -261,8 +269,8 @@ export class ActivityList {
         : await this.session.activities(customer.id, page, kind, status, request.signal);
       if (request.signal.aborted) return;
       this.page.set(result);
-      if (customer === null && result && result !== 'denied' && result.items.some(openTask)) {
-        const allowed = await this.session.canCompleteTasks(request.signal).catch(() => false);
+      if (customer === null && result && result !== 'denied' && result.items.some(taskAction)) {
+        const allowed = await this.session.grantedTaskActions(request.signal).catch(() => []);
         if (!request.signal.aborted && this.session.identityRevision() === this.revision) this.allowed.set(allowed);
       }
     } catch {
