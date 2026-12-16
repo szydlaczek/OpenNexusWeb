@@ -52,6 +52,7 @@ export interface ActivityFilters {
   kind: string;
   status: string;
   dueDay: string;
+  search: string;
 }
 
 export function validUtcDay(day: string): boolean {
@@ -323,11 +324,12 @@ export class Session {
     return 200;
   }
 
-  async allActivities(page: number, { kind, status, dueDay }: ActivityFilters, signal: AbortSignal) {
+  async allActivities(page: number, { kind, status, dueDay, search }: ActivityFilters, signal: AbortSignal) {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
     if (kind) params.set('kind', kind);
     if (status) params.set('status', status);
+    if (search) params.set('search', search);
     // PostgreSQL timestamps retain microseconds. Date.toISOString() would stop at milliseconds.
     if (dueDay !== '') {
       if (!validUtcDay(dueDay)) throw new Error('Invalid UTC day');

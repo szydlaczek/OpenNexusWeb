@@ -431,6 +431,21 @@ async function check(browser, scenario) {
     assert.equal(await page.locator('main .description').textContent(), 'Pierwszy wiersz\n<b>Drugi wiersz</b>');
     assert.equal(await page.locator('main b').count(), 0);
     await activities(backToActivities, null, 2, {}, 24, secondPage);
+    const phrase = page.getByRole('searchbox', { name: 'Szukaj w aktywnościach' });
+    const findActivity = async term => {
+      await phrase.fill(term);
+      await click('Szukaj');
+    };
+    for (const [search, expected] of [
+      ['Second call', ['Second call']], ['Pierwszy', ['Direct note']],
+      ['pierwszy', []], ['%_', []], ['Foreign task', []],
+    ]) {
+      await activities(() => findActivity(search), null, 1, { search }, expected.length, expected);
+      assert.equal(page.url(), base + '/activities');
+    }
+    const clearPhrase = () => click('Wyczyść frazę');
+    await activities(clearPhrase, null, 1, {}, 24, first);
+    await activities(() => click('Następna'), null, 2, {}, 24, secondPage);
     const foreignActivity = readFileSync(state + '/foreign-activity', 'utf8');
     const foreignRead = await page.request.get(endpoint + '/' + foreignActivity, {
       headers: { Authorization: await list.request().headerValue('authorization') }, maxRedirects: 0,
@@ -443,9 +458,14 @@ async function check(browser, scenario) {
     await activities(() => select('Status', 'Planned'), null, 1, { ...cutoff, status: 'Planned' }, 2, first.slice(0, 2));
     const taskFilters = { ...cutoff, status: 'Planned', kind: 'Task' };
     await activities(() => select('Rodzaj', 'Task'), null, 1, taskFilters, 2, first.slice(0, 2));
+    const filtered = { ...taskFilters, search: 'Task 01' };
+    await activities(() => findActivity(filtered.search), null, 1, filtered, 1, [first[0]]);
     await openActivity(throughDay[0]);
     await visible('10:30 UTC');
-    await activities(backToActivities, null, 1, taskFilters, 2, first.slice(0, 2));
+    await activities(backToActivities, null, 1, filtered, 1, [first[0]]);
+    assert.equal(await phrase.inputValue(), filtered.search);
+    await activities(clearPhrase, null, 1, taskFilters, 2, first.slice(0, 2));
+    console.log('Literal activity search by subject and description, case, tenant isolation and combined filters passed');
     assert.equal(await dueDay.inputValue(), '2030-01-02');
     await activities(() => select('Rodzaj', ''), null, 1, { ...cutoff, status: 'Planned' }, 2, first.slice(0, 2));
     await activities(() => select('Status', 'InProgress'), null, 1, { ...cutoff, status: 'InProgress' }, 0, []);
@@ -460,12 +480,16 @@ async function check(browser, scenario) {
       { kind: 'Meeting', status: 'InProgress' }, 0, []);
     await activities(() => select('Rodzaj', 'Note'), null, 1,
       { kind: 'Note', status: 'InProgress' }, 1, ['Direct note']);
+    await activities(() => findActivity('Pierwszy'), null, 1,
+      { kind: 'Note', status: 'InProgress', search: 'Pierwszy' }, 1, ['Direct note']);
     grant('deny');
     await openActivity(rowsOnTwo[1], 403);
     await visible('Brak uprawnień do odczytu aktywności');
+    assert.equal(await phrase.count(), 0);
     assert.equal(await page.locator('main h2, main .description, main li').count(), 0);
     grant('activities-only');
     await activities(() => click('Odśwież'), null, 1, { kind: 'Note', status: 'InProgress' }, 1, ['Direct note']);
+    assert.equal(await phrase.inputValue(), '');
     assert.deepEqual(detailReads, [rowsOnTwo[1], throughDay[0], rowsOnTwo[1]].map(row => endpoint + '/' + row.id));
     console.log('Activities-only detail, plain text, page two, three filters, foreign 404 and revoked 403 passed');
     const standalone = { subject: 'Standalone note', kind: 'Note', status: 'Planned', description: null,
@@ -660,6 +684,7 @@ async function check(browser, scenario) {
       { ...tasks, status: 'InProgress' }, 1, ['Task 21']);
     await back();
     await activities(() => click('Aktywności klienta Second Web'), second, 1, {}, 1, ['Second call']);
+    assert.equal(await phrase.count(), 0);
     const probe = await page.request.get(endpoint, {
       params: { customerId: readFileSync(state + '/foreign-customer', 'utf8'), page: 1, pageSize: 20 },
       maxRedirects: 0, headers: { Authorization: await list.request().headerValue('authorization') },
