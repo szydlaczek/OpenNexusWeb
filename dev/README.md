@@ -40,6 +40,8 @@ Look for `POST /api/search` in the viewer. Chrome should fetch [the existing Ope
 
 ## Automated browser smoke
 
+[dev/smoke.cjs](smoke.cjs) runs the full suite. [e2e/sales.cjs](../e2e/sales.cjs) contains the pipeline list, pipeline scope, opportunity creation and closing scenarios.
+
 Wait for `http://127.0.0.1:4200/` to respond. In a third terminal at the repository root, use installed Google Chrome (Playwright channel `chrome`). The [CI job](../.github/workflows/frontend.yml) uses the same [script](smoke.cjs) with a temporary browser dependency.
 
 ```sh
