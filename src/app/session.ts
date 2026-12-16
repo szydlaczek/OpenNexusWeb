@@ -62,16 +62,16 @@ export type ActivityPage = Page<{
   dueAt: string | null;
 }>;
 
-export type ContactPage = Page<{
-  id: string;
-  customerId: string | null;
+export interface ContactInput {
   firstName: string;
   lastName: string;
   email: string | null;
   phone: string | null;
   jobTitle: string | null;
   isActive: boolean;
-}>;
+}
+
+export type ContactPage = Page<ContactInput & { id: string; customerId: string | null }>;
 
 export type CustomerPage = Page<{ id: string; name: string; email: string | null; status: CustomerStatus }>;
 
@@ -151,6 +151,14 @@ export class Session {
     const body = JSON.stringify({ name, email, phone, status, expectedVersion: edit?.version });
     return this.request(edit ? customerPath(edit.id) + '/basic-details' : customersPath, signal, {
       body, method: edit ? 'PUT' : 'POST',
+    });
+  }
+
+  async createContact(customerId: string, input: ContactInput, signal: AbortSignal) {
+    validateRecordId(customerId);
+    const { firstName, lastName, email, phone, jobTitle, isActive } = input;
+    return this.request('/api/contacts', signal, {
+      method: 'POST', body: JSON.stringify({ customerId, firstName, lastName, email, phone, jobTitle, isActive }),
     });
   }
 

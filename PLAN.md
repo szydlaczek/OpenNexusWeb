@@ -40,9 +40,13 @@ Verify that repeated clicks create one record (201 with Location). Check 403 sep
 
 The [disposable browser smoke](dev/README.md#automated-field-safety-check) checks both grant changes and response redaction, verifies both values by readback and checks that a stale write changes nothing.
 
-### SEARCH-01 — Customer and contact name navigation (In review)
+### SEARCH-01 — Customer and contact name navigation (Done, [PR #12](https://github.com/szydlaczek/OpenNexusWeb/pull/12))
 
 Use the [signed search contract](https://github.com/szydlaczek/OpenNexusApi/blob/6ad74757b20ed4bf6080066c303783de92ec9825/api/specs/cross-module-search.md#opennexusweb-contract) without counts. Open each record by ID through its own API. Check independent grants, tenant isolation, case-sensitive literal matching and opaque pagination in the [browser smoke](dev/README.md#search-by-name).
+
+### WEB-10 — Create a contact for the selected customer (In review)
+
+Use `POST /api/contacts` with the selected customer ID and basic contact fields. Check the API's independent read and create permissions, preserve drafts on validation and access errors and refresh the first page after 201. Verify a single creation and a denied submission in the [browser smoke](dev/README.md#contact-creation). Editing, deletion and custom field forms remain out of scope.
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 
