@@ -326,16 +326,22 @@ export class Session {
 
   async allActivities(page: number, { kind, status, dueDay, search }: ActivityFilters, signal: AbortSignal) {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
-    const params = new URLSearchParams({ page: String(page), pageSize: '20' });
-    if (kind) params.set('kind', kind);
-    if (status) params.set('status', status);
-    if (search) params.set('search', search);
+    const filters: { kind?: string; status?: string; dueBefore?: string } = {};
+    if (kind) filters.kind = kind;
+    if (status) filters.status = status;
     // PostgreSQL timestamps retain microseconds. Date.toISOString() would stop at milliseconds.
     if (dueDay !== '') {
       if (!validUtcDay(dueDay)) throw new Error('Invalid UTC day');
-      params.set('dueBefore', dueDay + 'T23:59:59.999999Z');
+      filters.dueBefore = dueDay + 'T23:59:59.999999Z';
     }
-    const result = await this.list<ActivityPage>('/api/activities', params, page, signal);
+    const term = search.trim();
+    const response = term
+      ? await this.request('/api/activities/search', signal, {
+          method: 'POST', body: JSON.stringify({ search: term, page, pageSize: 20, ...filters }),
+        })
+      : await this.request('/api/activities?' + new URLSearchParams({ page: String(page), pageSize: '20', ...filters }), signal);
+    if (term && (response?.status === 404 || response?.status === 405)) return 'unavailable';
+    const result = await this.parseList<ActivityPage>(response, page, signal);
     if (!result || result === 'denied') return result;
     const items = result.items.map(({ id, subject, kind, status, dueAt, version }) => ({ id, subject, kind, status, dueAt, version }));
     return { items, page, pageSize: result.pageSize, totalCount: result.totalCount };
@@ -366,7 +372,11 @@ export class Session {
 
   private async list<T extends Page<unknown>>(path: typeof customersPath | '/api/contacts' | '/api/activities',
       params: URLSearchParams, number: number, signal: AbortSignal): Promise<T | 'denied' | null> {
-    const response = await this.request(path + '?' + params, signal);
+    return this.parseList<T>(await this.request(path + '?' + params, signal), number, signal);
+  }
+
+  private async parseList<T extends Page<unknown>>(response: Response | null, number: number,
+      signal: AbortSignal): Promise<T | 'denied' | null> {
     if (!response) return null;
     if (response.status === 403) return 'denied';
     if (!response.ok) throw new Error('List request failed');

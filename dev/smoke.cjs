@@ -340,14 +340,33 @@ async function check(browser, scenario) {
     const second = rows.find(row => row.name === 'Second Web');
     const endpoint = base + '/api/activities';
     const back = () => Promise.all([customers(200), click('Wróć do klientów')]);
+    const searchEndpoint = endpoint + '/search';
+    let listGets = 0;
+    async function searchResponse(action, number, filters, status) {
+      const [response] = await Promise.all([page.waitForResponse(searchEndpoint), action()]);
+      const request = response.request();
+      assert.equal(request.method(), 'POST');
+      assert.equal(request.url(), searchEndpoint);
+      assert.equal(request.headers()['content-type'], 'application/json');
+      assert.deepEqual(request.postDataJSON(), { page: number, pageSize: 20, ...filters });
+      assert.equal(response.status(), status);
+      assert.equal(page.url(), base + '/activities');
+      return response;
+    }
     async function activities(action, customer, number, filters, total, subjects) {
-      const [response] = await Promise.all([
-        page.waitForResponse(r => r.url().startsWith(endpoint + '?')), action(),
-      ]);
-      assert.equal(response.request().method(), 'GET');
-      assert.deepEqual(Object.fromEntries(new URL(response.url()).searchParams),
-        { ...(customer ? { customerId: customer.id } : {}), page: String(number), pageSize: '20', ...filters });
-      assert.equal(response.status(), 200);
+      let response;
+      if (filters.search) {
+        assert.equal(customer, null);
+        response = await searchResponse(action, number, filters, 200);
+      } else {
+        [response] = await Promise.all([
+          page.waitForResponse(r => r.url().startsWith(endpoint + '?')), action(),
+        ]);
+        assert.equal(response.request().method(), 'GET');
+        assert.deepEqual(Object.fromEntries(new URL(response.url()).searchParams),
+          { ...(customer ? { customerId: customer.id } : {}), page: String(number), pageSize: '20', ...filters });
+        assert.equal(response.status(), 200);
+      }
       const result = await response.json();
       assert.equal(result.totalCount, total);
       if (customer) assert.ok(result.items.every(item => item.customerId === customer.id && !item.contactId));
@@ -380,6 +399,11 @@ async function check(browser, scenario) {
     const operations = base + '/api/metadata/entities/activities.activity/operations';
     const detailReads = [];
     const checkActivityRequest = r => {
+      if (r.url() === searchEndpoint && r.method() === 'POST') return;
+      if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/activities') {
+        listGets++;
+        if (new URL(r.url()).searchParams.has('search')) unexpected.push('GET with search');
+      }
       if (r.method() === 'GET' && r.url().startsWith(endpoint + '/')) {
         detailReads.push(r.url());
         return;
@@ -436,6 +460,10 @@ async function check(browser, scenario) {
       await phrase.fill(term);
       await click('Szukaj');
     };
+    const beforeSearch = listGets;
+    await page.route(searchEndpoint, route => route.fulfill({ status: 405 }), { times: 1 });
+    await searchResponse(() => findActivity('Pierwszy'), 1, { search: 'Pierwszy' }, 405);
+    await visible('Wyszukiwanie aktywności jest niedostępne');
     for (const [search, expected] of [
       ['Second call', ['Second call']], ['Pierwszy', ['Direct note']],
       ['pierwszy', []], ['%_', []], ['Foreign task', []],
@@ -443,6 +471,20 @@ async function check(browser, scenario) {
       await activities(() => findActivity(search), null, 1, { search }, expected.length, expected);
       assert.equal(page.url(), base + '/activities');
     }
+    const noteSearch = { search: 'Pierwszy' };
+    await activities(() => findActivity(noteSearch.search), null, 1, noteSearch, 1, ['Direct note']);
+    await activities(() => click('Odśwież'), null, 1, noteSearch, 1, ['Direct note']);
+    grant('deny');
+    await searchResponse(() => click('Odśwież'), 1, noteSearch, 403);
+    await visible('Brak uprawnień do odczytu aktywności');
+    assert.equal(await phrase.count(), 0);
+    assert.equal(await page.locator('main li').count(), 0);
+    assert.equal(listGets, beforeSearch);
+    grant('activities-only');
+    await activities(() => click('Odśwież'), null, 1, {}, 24, first);
+    assert.equal(await phrase.inputValue(), '');
+    await activities(() => findActivity(noteSearch.search), null, 1, noteSearch, 1, ['Direct note']);
+    console.log('Activity JSON search, simulated 405, refresh and revoked 403 without GET fallback passed');
     const clearPhrase = () => click('Wyczyść frazę');
     await activities(clearPhrase, null, 1, {}, 24, first);
     await activities(() => click('Następna'), null, 2, {}, 24, secondPage);

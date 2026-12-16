@@ -163,7 +163,7 @@ describe('Activities directory', () => {
       expect(url).toBe('http://127.0.0.1:4200/api/activities/' + id + '/complete');
       expect(init.method).toBe('POST');
       expect(JSON.parse(init.body)).toEqual({ expectedVersion: 4 });
-      expect(request.mock.calls[7][0]).toContain('?page=2&pageSize=20&status=InProgress&search=Raport');
+      expectSearch(7, { page: 2, status: 'InProgress', search: 'Raport' });
     });
 
     it.each([[401, 'Sesja wygasła'], [403, 'Brak uprawnień'], [404, 'Nie znaleziono'],
@@ -308,6 +308,27 @@ describe('Activities directory', () => {
   });
 
   const search = 'input[type="search"]';
+  function expectSearch(index: number, filters: object) {
+    const [url, init] = request.mock.calls[index];
+    expect(url).toBe('http://127.0.0.1:4200/api/activities/search');
+    expect(init).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'application/json' } });
+    expect(JSON.parse(init.body)).toEqual({ page: 1, pageSize: 20, ...filters });
+  }
+
+  it.each([404, 405, 500, 200])('never falls back after an unavailable or invalid search (%i)', async status => {
+    request.mockResolvedValueOnce(page()).mockResolvedValueOnce(status === 200
+      ? Response.json({ page: 2, pageSize: 20, totalCount: 1, items: [row] })
+      : new Response(null, { status }));
+    render();
+    await visible('Telefon');
+    type(search, 'fragment');
+    click('Szukaj');
+    await visible(status === 404 || status === 405 ? 'Wyszukiwanie aktywności jest niedostępne' : 'Nie udało się pobrać');
+    expectSearch(1, { search: 'fragment' });
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(root.querySelector('li')).toBeNull();
+  });
+
   it('applies only on submit, validates before trimming and ignores a late response after clearing', async () => {
     let finish!: (response: Response) => void;
     request.mockResolvedValueOnce(page())
@@ -326,8 +347,7 @@ describe('Activities directory', () => {
     expect(request).toHaveBeenCalledTimes(2);
     click('Szukaj');
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
-    expect(Object.fromEntries(new URL(request.mock.calls[2][0]).searchParams))
-      .toEqual({ page: '1', pageSize: '20', search: term });
+    expectSearch(2, { search: term });
     click('Wyczyść frazę');
     await visible('Brak aktywności');
     expect(request.mock.calls[3][0]).toMatch(/activities[?]page=1&pageSize=20$/);
@@ -542,6 +562,7 @@ describe('Activities directory', () => {
     type(search, 'Telefon');
     click('Szukaj');
     await visible(status === 401 ? 'Sesja wygasła' : 'Brak uprawnień do odczytu aktywności');
+    expectSearch(1, { search: 'Telefon' });
     expect(root.querySelector<HTMLInputElement>(search)?.value ?? '').toBe('');
     if (status === 403) {
       request.mockResolvedValueOnce(empty());

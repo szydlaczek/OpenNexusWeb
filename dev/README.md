@@ -3,7 +3,7 @@
 Use a clean Linux shell, Docker with Compose v2, Bash, OpenSSL 3, Python 3, Chromium, Node 24 and the .NET 10 SDK from the API's global.json. Use a fresh sibling checkout of [OpenNexusApi](https://github.com/szydlaczek/OpenNexusApi) without user JWT overrides. Run these commands from OpenNexusWeb. This disposable stack is for a trusted local machine only.
 
 ```sh
-git -C ../OpenNexusApi checkout --detach c3d1331cc5b1fd5211561da6983d79669e9b1263
+git -C ../OpenNexusApi checkout --detach 10f2527b4fe792b2e08d3e91f23b365110946ec2
 npm ci
 bash dev/start.sh ../OpenNexusApi/api
 ```
@@ -73,7 +73,7 @@ On 409, the draft stays locked until **Wczytaj aktualną wersję** succeeds or t
 
 Choose **Aktywności** in the signed-in menu. The disposable `activities-only` fixture grants only `activities.read`. The smoke checks both pages, including a contact-only note, UTC deadlines, filter changes from page two, empty results and a 403 after revocation. No related records are fetched. Linked IDs, related names and custom fields are omitted from the display.
 
-Use **Szukaj w aktywnościach** and press Enter or **Szukaj**. The [API](https://github.com/szydlaczek/OpenNexusApi/blob/c3d1331cc5b1fd5211561da6983d79669e9b1263/api/src/Modules/Activities/Features/ActivityRequests.cs#L124-L127) matches a literal, case-sensitive fragment of the subject or description. The [limit](https://github.com/szydlaczek/OpenNexusApi/blob/c3d1331cc5b1fd5211561da6983d79669e9b1263/api/src/Modules/Activities/Features/ActivityValidation.cs#L38) is 200 UTF-16 code units before trimming. **Wyczyść frazę** removes only this filter. The Web app keeps the term in memory, outside the address bar and browser storage. The GET request includes `search`, so infrastructure logs may contain it. Use synthetic terms in the demo.
+Use **Szukaj w aktywnościach** and press Enter or **Szukaj**. The [API](https://github.com/szydlaczek/OpenNexusApi/blob/10f2527b4fe792b2e08d3e91f23b365110946ec2/api/src/Modules/Activities/Features/ActivityRequests.cs#L128-L131) matches a literal, case-sensitive fragment of the subject or description. The [limit](https://github.com/szydlaczek/OpenNexusApi/blob/10f2527b4fe792b2e08d3e91f23b365110946ec2/api/src/Modules/Activities/Features/ActivityValidation.cs#L38) is 200 UTF-16 code units before trimming. **Wyczyść frazę** removes only this filter. The Web app keeps the term in memory, outside the address bar and browser storage. A submitted nonempty term goes only in the JSON body of [POST /api/activities/search](https://github.com/szydlaczek/OpenNexusApi/blob/10f2527b4fe792b2e08d3e91f23b365110946ec2/api/src/Modules/Activities/Features/ActivitySearchEndpoint.cs), together with pagination and active filters. Infrastructure may log request bodies. With no term the directory uses GET without `search`. Chrome checks a simulated 405 and a real revoked 403 without GET fallback. Use synthetic terms in the demo.
 
 Choose **Dodaj aktywność** here for a standalone note or task. The [API reference guard](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d750b7b10c711236ed8f8c0142da/api/src/Modules/Activities/Services/ActivityReferencesGuard.cs) skips linked record checks when both links are absent. The form sends only subject, kind, initial status, description and UTC due time. After 403 the draft stays open. The smoke grants the disposable account only `activities.create` and `activities.read` and checks a single 201 after two clicks. The refreshed first page retains the filters. A message explains when the filters hide the new record. After an uncertain response, refresh the list and check the filters before manually trying again.
 
@@ -89,7 +89,7 @@ In the global **Aktywności** list, **Oznacz jako ukończone** is available for 
 
 The disposable smoke creates a standalone task in Chrome with a local deadline, then switches to only `activities.read` and `activities.update`. It checks one completion on double click, disappearance under Planned, the original deadline under Completed and a separate task for revocation and a concurrent completion. No customer access is needed.
 
-For completed tasks, **Otwórz ponownie** requires the separate [reopen capability](https://github.com/szydlaczek/OpenNexusApi/blob/c3d1331cc5b1fd5211561da6983d79669e9b1263/api/src/Modules/Activities/ActivitiesMetadata.cs#L34). The smoke checks a single versioned POST on double click, disappearance from Completed and return under Planned with the original description and deadline and no completion time. It also verifies revocation and conflict with no automatic retries.
+For completed tasks, **Otwórz ponownie** requires the separate [reopen capability](https://github.com/szydlaczek/OpenNexusApi/blob/10f2527b4fe792b2e08d3e91f23b365110946ec2/api/src/Modules/Activities/ActivitiesMetadata.cs#L34). The smoke checks a single versioned POST on double click, disappearance from Completed and return under Planned with the original description and deadline and no completion time. It also verifies revocation and conflict with no automatic retries.
 
 ## Quick activity acceptance
 
