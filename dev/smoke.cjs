@@ -47,6 +47,53 @@ async function checkMembership(page, response, owner) {
   console.log('Demo Owner confirmed, one tenant, foreign tenant and customer 404, provisioning 403');
 }
 
+async function checkPipelines(page, click, visible) {
+  const url = number => base + '/api/sales/pipelines?page=' + number + '&pageSize=20';
+  const requests = [];
+  const track = request => {
+    if (request.url().startsWith(base + '/api/')) requests.push([request.method(), request.url()]);
+  };
+  async function verifyRole(response, permission) {
+    const profile = await page.request.get('http://127.0.0.1:5080/api/me', {
+      headers: { Authorization: await response.request().headerValue('authorization') }, maxRedirects: 0,
+    });
+    assert.deepEqual((await profile.json()).permissions, [permission]);
+  }
+  grant('pipelines-reader');
+  page.on('request', track);
+  const [first] = await Promise.all([
+    page.waitForResponse(url(1)), page.getByRole('link', { name: 'Lejki sprzedaży', exact: true }).click(),
+  ]);
+  assert.equal(first.status(), 200);
+  await verifyRole(first, 'sales.pipelines.read');
+  await visible('Liczba lejków: 21 · Strona 1 z 2');
+  const names = page.locator('main ul > li strong');
+  assert.deepEqual(await names.allTextContents(), ['Demo',
+    ...Array.from({ length: 19 }, (_, i) => 'Local ' + String(i + 1).padStart(2, '0'))]);
+  assert.equal(await page.locator('main ul > li > span').first().innerText(), 'Aktywny');
+  const [second] = await Promise.all([page.waitForResponse(url(2)), click('Następna')]);
+  assert.equal(second.status(), 200);
+  await visible('Liczba lejków: 21 · Strona 2 z 2');
+  assert.deepEqual(await names.allTextContents(), ['Local 20']);
+  assert.equal(await page.locator('main ul > li > span').innerText(), 'Nieaktywny');
+  const [pipeline] = (await second.json()).items;
+  assert.deepEqual(pipeline.stages.map(stage => stage.name), ['Review', 'Agreement']);
+  assert.deepEqual(await page.locator('main ol li').allTextContents(), ['Review', 'Agreement']);
+  assert.ok(!(await page.locator('main').innerText()).includes(pipeline.id));
+  assert.equal(await page.locator('main a, main form').count(), 0);
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+
+  grant('opportunities-reader');
+  const [denied] = await Promise.all([page.waitForResponse(url(2)), click('Odśwież')]);
+  assert.equal(denied.status(), 403);
+  await verifyRole(denied, 'sales.opportunities.read');
+  await visible('Brak uprawnień do odczytu lejków sprzedaży');
+  assert.equal(await page.locator('main li').count(), 0);
+  page.off('request', track);
+  assert.deepEqual(requests, [1, 2, 2].map(number => ['GET', url(number)]));
+  console.log('Pipelines read only: isolation, pagination, stage order and revocation passed');
+}
+
 async function check(browser, scenario) {
   const owner = scenario === 'owner';
   const expiry = scenario === 'expiry';
@@ -232,8 +279,8 @@ async function check(browser, scenario) {
   }
   await Promise.all([customers(200), click('Odśwież')]);
   await visible('Demo Web');
-  grant('opportunities-reader');
   try {
+    await checkPipelines(page, click, visible);
     const endpoint = base + '/api/sales/opportunities';
     const requests = [];
     const track = request => {

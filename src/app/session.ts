@@ -46,6 +46,8 @@ interface Page<T> {
   totalCount: number;
 }
 
+export type PipelinePage = Page<{ name: string; isActive: boolean; stages: string[] }>;
+
 export type OpportunityRow = { id: string; title: string; status: 'Open' | 'Won' | 'Lost' };
 export type OpportunityPage = Page<OpportunityRow>;
 export type OpportunityDetail = OpportunityRow & { description: string | null; expectedCloseOn: string | null };
@@ -292,6 +294,25 @@ export class Session {
     return this.list<CustomerPage>(customersPath, params, query.page, signal);
   }
 
+  async pipelines(page: number, signal: AbortSignal) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
+    const params = new URLSearchParams({ page: String(page), pageSize: '20' });
+    type Pipeline = { name: string; isActive: boolean; stages: { name: string }[] };
+    const result = await this.list<Page<Pipeline>>('/api/sales/pipelines', params, page, signal);
+    if (!result || result === 'denied') return result;
+    const items = result.items.map(({ name, isActive, stages }) => {
+      if (typeof name !== 'string' || !name.trim() || typeof isActive !== 'boolean' || !Array.isArray(stages)) {
+        throw new Error('Invalid pipeline');
+      }
+      const names = stages.map(stage => {
+        if (typeof stage.name !== 'string' || !stage.name.trim()) throw new Error('Invalid stage');
+        return stage.name;
+      });
+      return { name, isActive, stages: names };
+    });
+    return { items, page, pageSize: result.pageSize, totalCount: result.totalCount };
+  }
+
   async opportunities(page: number, status: OpportunityRow['status'] | '', signal: AbortSignal) {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
@@ -450,7 +471,7 @@ export class Session {
     return result;
   }
 
-  private async list<T extends Page<unknown>>(path: typeof customersPath | '/api/contacts' | '/api/activities' | '/api/sales/opportunities',
+  private async list<T extends Page<unknown>>(path: typeof customersPath | '/api/contacts' | '/api/activities' | '/api/sales/opportunities' | '/api/sales/pipelines',
       params: URLSearchParams, number: number, signal: AbortSignal): Promise<T | 'denied' | null> {
     return this.parseList<T>(await this.request(path + '?' + params, signal), number, signal);
   }
