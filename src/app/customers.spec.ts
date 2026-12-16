@@ -242,6 +242,115 @@ describe('Customers list', () => {
   const detail = { id: contactId, customerId: id, firstName: 'Anna', lastName: 'Nowa',
     phone: '456', email: 'new@example.test' };
 
+  describe('Contact basic edit', () => {
+    const values = { firstName: 'Jan', lastName: 'Nowy', isActive: false, email: 'jan@example.test',
+      phone: '123', jobTitle: 'Kierownik' };
+    const fresh = { ...values, id: contactId, customerId: id, version: 8, customFields: { note: 'private' } };
+    const capabilities = () => Response.json({ entityType: 'contacts.contact', operations: [{
+      key: 'update-basic-details', httpMethod: 'PUT', route: '/api/contacts/{id}/basic-details',
+      expectedVersionLocation: 'body.expectedVersion', isGranted: true,
+    }] });
+    const input = (field: string) => root.querySelector<HTMLInputElement>('[formControlName="' + field + '"]')!;
+    const type = (field: string, value: string) => {
+      input(field).value = value;
+      input(field).dispatchEvent(new Event('input'));
+    };
+    async function start(record: object = fresh) {
+      fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(contacts())
+        .mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(capabilities())
+        .mockResolvedValueOnce(Response.json(record));
+      await openContacts();
+      await visible('Anna Test');
+      click('Otwórz');
+      await visible('Edytuj kontakt');
+      click('Edytuj kontakt');
+    }
+
+    it.each(['email', 'phone', 'jobTitle'])('only clears %s, preserving the other fresh values', async field => {
+      await start();
+      await visible('Zapisz kontakt');
+      expect(input(field).value).toBe(values[field as keyof typeof values]);
+      expect(root.textContent).not.toContain('private');
+      type(field, '');
+      fetchPage.mockResolvedValueOnce(Response.json({ ...fresh, [field]: null, version: 9 }))
+        .mockResolvedValueOnce(Response.json({ ...fresh, [field]: null, version: 9 }));
+      click('Zapisz kontakt');
+      click('Zapisz kontakt');
+      await visible('Zapisano zmiany kontaktu');
+      await visible('Kontakt — Jan Nowy');
+      const [url, init] = fetchPage.mock.calls[5];
+      expect(url).toBe('http://127.0.0.1:4200/api/contacts/' + contactId + '/basic-details');
+      expect(init.method).toBe('PUT');
+      expect(JSON.parse(init.body)).toEqual({ ...values, [field]: null, expectedVersion: 8 });
+      expect(fetchPage).toHaveBeenCalledTimes(7);
+    });
+
+    it.each([{ phone: undefined }, { email: undefined }, { jobTitle: undefined }, { isActive: null },
+      { version: 0 }, { customerId: null }, { id }])('blocks incomplete or unrelated reads %j', async override => {
+      await start({ ...fresh, ...override });
+      await visible('Nie udało się pobrać pełnych danych');
+      expect(root.querySelector('form')).toBeNull();
+      expect(fetchPage).toHaveBeenCalledTimes(5);
+    });
+
+    it.each([[400, 'Podaj poprawny adres'], [403, 'Brak uprawnień'], [404, 'niedostępna'],
+      [405, 'niedostępna'], [500, 'potwierdzić'], [401, 'Sesja wygasła']] as const)(
+      'never falls back on %i and clears the draft only on expiry', async (status, text) => {
+        await start();
+        await visible('Zapisz kontakt');
+        type('firstName', 'Szkic');
+        fetchPage.mockResolvedValueOnce(Response.json({ errors: { Email: ['invalid'] } }, { status }));
+        click('Zapisz kontakt');
+        await visible(text);
+        if (status === 401) expect(root.querySelector('form')).toBeNull();
+        else expect(input('firstName').value).toBe('Szkic');
+        expect(fetchPage).toHaveBeenCalledTimes(6);
+        expect(fetchPage.mock.calls[5][0]).toMatch(/\/basic-details$/);
+      });
+
+    it('locks the draft until explicit successful reload and uses the new version only on submit', async () => {
+      await start();
+      await visible('Zapisz kontakt');
+      type('firstName', 'Szkic');
+      fetchPage.mockResolvedValueOnce(new Response(null, { status: 409 }))
+        .mockResolvedValueOnce(capabilities()).mockRejectedValueOnce(new Error('offline'))
+        .mockResolvedValueOnce(capabilities()).mockResolvedValueOnce(Response.json({ ...fresh, phone: null, version: 9 }))
+        .mockResolvedValueOnce(new Response(null, { status: 403 }));
+      click('Zapisz kontakt');
+      await visible('Wczytaj aktualną wersję');
+      root.querySelector('form')!.dispatchEvent(new Event('submit'));
+      expect(fetchPage).toHaveBeenCalledTimes(6);
+      click('Wczytaj aktualną wersję');
+      await visible('Nie udało się pobrać');
+      expect(input('firstName').value).toBe('Szkic');
+      click('Wczytaj aktualną wersję');
+      await visible('Zapisz kontakt');
+      expect(input('firstName').value).toBe('Jan');
+      expect(fetchPage).toHaveBeenCalledTimes(10);
+      click('Zapisz kontakt');
+      await visible('Brak uprawnień');
+      expect(JSON.parse(fetchPage.mock.calls[10][1].body)).toEqual({ ...values, phone: null, expectedVersion: 9 });
+    });
+
+    it('aborts the edit and removes draft data on identity change', async () => {
+      await start();
+      await visible('Zapisz kontakt');
+      const pending = pendingResponse();
+      fetchPage.mockReturnValueOnce(pending.promise).mockResolvedValueOnce(response('Other'));
+      click('Zapisz kontakt');
+      await visible('Zapisywanie');
+      TestBed.inject(Session).identityRevision.update(value => value + 1);
+      await visible('Other');
+      expect(fetchPage.mock.calls[5][1].signal.aborted).toBe(true);
+      pending.resolve(Response.json(fresh));
+      await pending.promise;
+      TestBed.tick();
+      expect(root.querySelector('form')).toBeNull();
+      expect(root.textContent).not.toContain('Zapisano zmiany');
+      expect(fetchPage).toHaveBeenCalledTimes(7);
+    });
+  });
+
   it('reads fresh details, hides the list and returns to a refreshed page with the draft intact', async () => {
     await contactDraft();
     fetchPage.mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(contacts());

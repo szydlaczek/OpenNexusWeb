@@ -154,6 +154,22 @@ export class Session {
     });
   }
 
+  contactOperations(signal: AbortSignal) {
+    return this.request('/api/metadata/entities/contacts.contact/operations', signal);
+  }
+
+  async updateContact(id: string, input: ContactInput, expectedVersion: number, signal: AbortSignal) {
+    validateRecordId(id);
+    const { firstName, lastName, email, phone, jobTitle, isActive } = input;
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1 || typeof isActive !== 'boolean' ||
+        [email, phone, jobTitle].some(value => value !== null && typeof value !== 'string')) {
+      throw new Error('Incomplete contact update');
+    }
+    return this.request('/api/contacts/' + id + '/basic-details', signal, {
+      method: 'PUT', body: JSON.stringify({ firstName, lastName, email, phone, jobTitle, isActive, expectedVersion }),
+    });
+  }
+
   async createContact(customerId: string, input: ContactInput, signal: AbortSignal) {
     validateRecordId(customerId);
     const { firstName, lastName, email, phone, jobTitle, isActive } = input;

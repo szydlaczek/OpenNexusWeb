@@ -42,6 +42,16 @@ if len(sys.argv) == 2:
     api('memberships', dict(issuer=issuer, subject=reader, displayName='Dev', roleIds=[role['id']]))
     api('customers', dict(name='Demo Web', status='Lead', customFields={}))
     (state / 'role').write_text(role['id'])
+elif sys.argv[2] == 'contact-edit-fixture':
+    demo = api('customers?search=Demo', None, 'GET')['items'][0]
+    api('custom-field-definitions', dict(entityType='contacts.contact', key='region', type='Text',
+        configuration=dict(label='Region')))
+    api('custom-field-definitions', dict(entityType='contacts.contact', key='restricted', type='Text',
+        configuration=dict(label='Restricted', readPermission='metadata.fields.read')))
+    contact = api('contacts', dict(customerId=demo['id'], firstName='Karol', lastName='Zulu', isActive=False,
+        email='office@example.test', phone='123', jobTitle='Manager',
+        customFields={'region': 'east', 'restricted': 'sample'}))
+    print(contact['id'])
 elif sys.argv[2] == 'search-fixture':
     company = api('customers', dict(name='Łódź Serwis', email='office@example.test', status='Active'))
     api('contacts', dict(customerId=company['id'], firstName='Ewa', lastName='Serwis',

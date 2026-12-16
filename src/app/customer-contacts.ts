@@ -1,4 +1,4 @@
-import { Component, DestroyRef, effect, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, input, output, signal, viewChild } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
 import { ContactForm } from './contact-form';
@@ -12,13 +12,18 @@ import { ContactPage, Session } from './session';
   styles: ':host { width: 100%; }',
   template: `
     <section>
-      <button avButton variant="secondary" [disabled]="editor.saving()" (click)="closed.emit()">Wróć do klientów</button>
+      <button avButton variant="secondary" [disabled]="editor.saving() || edit()?.saving()" (click)="closed.emit()">Wróć do klientów</button>
       <h2>Kontakty — {{ customer().name }}</h2>
       <app-contact-form #editor [hidden]="!!selected()" [customerId]="customer().id" (created)="load(1)" />
       @let result = page();
       @if (selected(); as contact) {
-        <app-record-detail kind="Contact" [id]="contact.id" [customerId]="customer().id" />
-        <button avButton variant="secondary" (click)="load()">Wróć do kontaktów</button>
+        <app-record-detail #detail [hidden]="edit()?.open()" kind="Contact" [id]="contact.id" [customerId]="customer().id" />
+        @if (updated()) { <p role="status">Zapisano zmiany kontaktu.</p> }
+        @if (detail.ready()) {
+          <app-contact-form #edit [customerId]="customer().id" [editId]="contact.id"
+            (editing)="updated.set(false)" (updated)="updated.set(true); detail.reload()" />
+        }
+        <button avButton variant="secondary" [disabled]="edit()?.saving()" (click)="load()">Wróć do kontaktów</button>
       } @else if (result === null) {
         <p role="status">Pobieranie kontaktów…</p>
       } @else if (result === 'denied') {
@@ -63,6 +68,8 @@ import { ContactPage, Session } from './session';
 export class CustomerContacts {
   readonly customer = input.required<{ id: string; name: string }>();
   readonly closed = output<void>();
+  protected readonly edit = viewChild<ContactForm>('edit');
+  protected readonly updated = signal(false);
   protected readonly selected = signal<{ id: string } | null>(null);
   protected readonly page = signal<ContactPage | 'denied' | 'error' | null>(null);
   private readonly session = inject(Session);
@@ -86,6 +93,7 @@ export class CustomerContacts {
   }
 
   protected open(id: string) {
+    this.updated.set(false);
     this.page.set(null);
     this.selected.set({ id });
   }

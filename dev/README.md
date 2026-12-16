@@ -3,7 +3,7 @@
 Use a clean Linux shell, Docker with Compose v2, Bash, OpenSSL 3, Python 3, Chromium, Node 24 and the .NET 10 SDK from the API's global.json. Use a fresh sibling checkout of [OpenNexusApi](https://github.com/szydlaczek/OpenNexusApi) without user JWT overrides. Run these commands from OpenNexusWeb. This disposable stack is for a trusted local machine only.
 
 ```sh
-git -C ../OpenNexusApi checkout --detach 7ce5eb52c2dc5b20cb7a31e1a68af12179066a92
+git -C ../OpenNexusApi checkout --detach 350d940299b6d750b7b10c711236ed8f8c0142da
 npm ci
 bash dev/start.sh ../OpenNexusApi/api
 ```
@@ -55,7 +55,15 @@ Expect exit 0 and the checks below at 320×640. The first Chrome session signs i
 
 Sign in as the demo Owner. Choose **Kontakty** on **Demo Web**, then **Dodaj kontakt**. Enter first and last names (up to 100 characters each). Email (320), phone (50) and job title (100) are optional. Status defaults to active. Try an invalid email, correct it and choose **Zapisz kontakt**. The browser smoke checks validation, double submission, a single 201 with Location and readback for the selected customer. It also checks that Reader with both read permissions receives 403, keeps the draft and leaves the other customer's list unchanged.
 
-The [contact API](https://github.com/szydlaczek/OpenNexusApi/blob/7ce5eb52c2dc5b20cb7a31e1a68af12179066a92/api/src/Modules/Contacts/Features/ContactRequests.cs) requires `contacts.create` and [checks](https://github.com/szydlaczek/OpenNexusApi/blob/7ce5eb52c2dc5b20cb7a31e1a68af12179066a92/api/src/Modules/Contacts/Services/ContactReferencesGuard.cs) `customers.read` for the fixed link. The form sends no custom fields. Required custom fields can block creation. A successful save refreshes page one in surname order. The new record can be on another page and the list separately requires `contacts.read`. If the outcome is uncertain, verify the list before resubmitting. The form never retries POST automatically.
+The [contact API](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d750b7b10c711236ed8f8c0142da/api/src/Modules/Contacts/Features/ContactRequests.cs) requires `contacts.create` and [checks](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d750b7b10c711236ed8f8c0142da/api/src/Modules/Contacts/Services/ContactReferencesGuard.cs) `customers.read` for the fixed link. The form sends no custom fields. Required custom fields can block creation. A successful save refreshes page one in surname order. The new record can be on another page and the list separately requires `contacts.read`. If the outcome is uncertain, verify the list before resubmitting. The form never retries POST automatically.
+
+## Contact editing
+
+As Owner, choose **Kontakty** on a customer, then **Otwórz** and **Edytuj kontakt**. The editor checks the granted `update-basic-details` operation at `GET /api/metadata/entities/contacts.contact/operations` and reads the contact again. It requires a matching contact and customer, complete basic fields and a positive version. Search stays read-only.
+
+Try changing just the first name. Reopen the contact and check the email, phone and job title. Clear only the phone and verify that the other values survive. The [API](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d750b7b10c711236ed8f8c0142da/api/specs/contacts-activities.md#contact-basic-details) treats either omission or null as clearing an optional field. The form sends all three keys with firstName, lastName, isActive and expectedVersion. Only `PUT /api/contacts/{id}/basic-details` is used. The editor never submits customerId or customFields.
+
+On 409, the draft stays locked until **Wczytaj aktualną wersję** succeeds or the user cancels. Compare the draft before replacing it. Save again explicitly. The smoke checks a concurrent update, stored link and custom values, a denied Reader update and return to the original list page.
 
 ## Quick activity acceptance
 
