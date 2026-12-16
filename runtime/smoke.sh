@@ -11,8 +11,9 @@ address=$(docker port "$container" 8080/tcp)
 base="http://$address"
 fetch() { curl --noproxy '*' --max-time 5 -fsS "$base/$1"; }
 
-curl --noproxy '*' --retry 5 --retry-connrefused --retry-delay 1 --max-time 5 -fsS "$base/" |
-  cmp "$assets/index.html" -
+# Docker can publish the port before the Nginx worker accepts connections.
+curl --noproxy '*' --retry 5 --retry-all-errors --retry-delay 1 --max-time 5 -fsS -o /dev/null "$base/"
+fetch '' | cmp "$assets/index.html" -
 for route in customers contacts activities opportunities pipelines search callback; do
   fetch "$route" | cmp "$assets/index.html" -
 done
