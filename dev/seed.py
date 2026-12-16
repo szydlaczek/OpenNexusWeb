@@ -53,6 +53,7 @@ elif sys.argv[2] == 'contact-edit-fixture':
         customFields={'region': 'east', 'restricted': 'sample'}))
     print(contact['id'])
 elif sys.argv[2] == 'search-fixture':
+    api('contacts', dict(firstName='Iga', lastName='Zwolna', email='iga@example.test'))
     company = api('customers', dict(name='Łódź Serwis', email='office@example.test', status='Active'))
     api('contacts', dict(customerId=company['id'], firstName='Ewa', lastName='Serwis',
                          email='ewa@example.test'))

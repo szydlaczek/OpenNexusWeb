@@ -217,6 +217,12 @@ export class Session {
     return this.list<CustomerPage>(customersPath, params, query.page, signal);
   }
 
+  async allContacts(page: number, signal: AbortSignal) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
+    const params = new URLSearchParams({ page: String(page), pageSize: '20' });
+    return this.list<ContactPage>('/api/contacts', params, page, signal);
+  }
+
   async contacts(customerId: string, page: number, signal: AbortSignal) {
     return this.customerList<ContactPage>('/api/contacts', customerId, page, signal);
   }
