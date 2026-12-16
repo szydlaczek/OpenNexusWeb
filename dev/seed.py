@@ -114,10 +114,11 @@ elif sys.argv[2] == 'activities-fixture':
     demo = api('customers?search=Demo', None, 'GET')['items'][0]
     second = api('customers?search=Second', None, 'GET')['items'][0]
     contact = api('contacts?customerId=' + demo['id'], None, 'GET')['items'][0]
+    boundary = {2: '2030-01-02T23:59:59.999999Z', 3: '2030-01-03T00:00:00Z'}
     for number in range(1, 22):
         api('activities', dict(customerId=demo['id'], subject=f'Task {number:02}', kind='Task',
                                status='InProgress' if number == 21 else 'Planned',
-                               dueAt=f'2030-01-{number:02}T12:30:00+02:00', customFields={}))
+                               dueAt=boundary.get(number, f'2030-01-{number:02}T12:30:00+02:00'), customFields={}))
     api('activities', dict(customerId=demo['id'], subject='Direct note', kind='Note', status='InProgress'))
     api('activities', dict(contactId=contact['id'], subject='Contact only', kind='Note', status='Planned'))
     api('activities', dict(customerId=second['id'], subject='Second call', kind='Call', status='Planned'))

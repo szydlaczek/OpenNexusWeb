@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { vi } from 'vitest';
 import { Activities } from './activities';
-import { IDENTITY, Session } from './session';
+import { IDENTITY, Session, validUtcDay } from './session';
 
 describe('Activities directory', () => {
   const request = vi.fn();
@@ -31,7 +31,7 @@ describe('Activities directory', () => {
     TestBed.configureTestingModule({ providers: [{ provide: IDENTITY, useValue: client }] });
     await TestBed.inject(Session).initialize();
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
   function render() {
     const fixture = TestBed.createComponent(Activities);
@@ -154,6 +154,73 @@ describe('Activities directory', () => {
     field.dispatchEvent(new Event('input'));
   }
 
+  const day = 'input[type=date]';
+  it('validates calendar dates without normalizing impossible days', () => {
+    expect(validUtcDay('2024-02-29')).toBe(true);
+    for (const value of ['0000-01-01', '2025-02-29', '2024-04-31', '2023-13-01', '2024-01-01T00:00Z']) {
+      expect(validUtcDay(value)).toBe(false);
+    }
+  });
+
+  it('uses the last UTC microsecond on a DST change, resets page and omits a cleared date', async () => {
+    vi.stubEnv('TZ', 'America/New_York');
+    expect(new Date('2024-03-10T12:00:00Z').getTimezoneOffset()).not.toBe(0);
+    request.mockResolvedValueOnce(page())
+      .mockResolvedValueOnce(Response.json({ page: 2, pageSize: 20, totalCount: 21, items: [row] }))
+      .mockResolvedValueOnce(page()).mockResolvedValueOnce(empty());
+    render();
+    await visible('Telefon');
+    click('Następna');
+    await visible('Strona 2');
+    type(day, '2024-03-10');
+    await visible('Strona 1');
+    expect(Object.fromEntries(new URL(request.mock.calls[2][0]).searchParams)).toEqual({
+      page: '1', pageSize: '20', dueBefore: '2024-03-10T23:59:59.999999Z',
+    });
+    type(day, '');
+    await visible('Brak aktywności');
+    expect(request.mock.calls[3][0]).toMatch(/activities\?page=1&pageSize=20$/);
+  });
+
+  it('ignores late date results and removes the cutoff when switching tenants', async () => {
+    let finish!: (response: Response) => void;
+    request.mockResolvedValueOnce(page()).mockReturnValueOnce(new Promise<Response>(done => { finish = done; }))
+      .mockResolvedValueOnce(empty()).mockResolvedValueOnce(page());
+    render();
+    await visible('Telefon');
+    type(day, '2030-01-01');
+    type(day, '2029-01-01');
+    await visible('Brak aktywności');
+    expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+    finish(page());
+    await new Promise(done => setTimeout(done, 0));
+    expect(root.textContent).not.toContain('Telefon');
+    client.tokenParsed.tenant_id = 'second';
+    client.onAuthRefreshSuccess();
+    await visible('Telefon');
+    expect(root.querySelector<HTMLInputElement>(day)?.value).toBe('');
+    expect(request.mock.calls[3][0]).not.toContain('dueBefore');
+  });
+
+  it('keeps the date after creation and explains why a task without a deadline is hidden', async () => {
+    request.mockResolvedValueOnce(page()).mockResolvedValueOnce(empty()).mockResolvedValueOnce(created())
+      .mockResolvedValueOnce(empty()).mockResolvedValueOnce(page());
+    render();
+    await visible('Telefon');
+    type(day, '2028-02-29');
+    await visible('Brak aktywności');
+    click('Dodaj aktywność');
+    await visible('Zapisz aktywność');
+    type('form input', 'Szkic');
+    select(0, 'Task');
+    click('Zapisz aktywność');
+    await visible('Wybrane filtry ukrywają');
+    expect(new URL(request.mock.calls[3][0]).searchParams.get('dueBefore')).toBe('2028-02-29T23:59:59.999999Z');
+    type(day, '');
+    await visible('Telefon');
+    expect(root.textContent).not.toContain('Wybrane filtry ukrywają');
+  });
+
   async function draft() {
     request.mockResolvedValueOnce(page());
     render();
@@ -248,7 +315,7 @@ describe('Activities directory', () => {
 
   it('keeps only list fields and never resolves related records', async () => {
     request.mockResolvedValueOnce(page()).mockResolvedValueOnce(page());
-    const data = await TestBed.inject(Session).allActivities(1, '', '', new AbortController().signal);
+    const data = await TestBed.inject(Session).allActivities(1, { kind: '', status: '', dueDay: '' }, new AbortController().signal);
     expect(data).toEqual({ page: 1, pageSize: 20, totalCount: 21, items: [row] });
     render();
     await visible('Telefon');

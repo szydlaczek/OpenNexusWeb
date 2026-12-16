@@ -1,7 +1,7 @@
 import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { AvButton } from 'avero-ui/button';
-import { QuickActivity, Session } from './session';
+import { ActivityFilters, QuickActivity, Session } from './session';
 
 // datetime-local has no offset. Reject normalized dates, including skipped DST minutes.
 export function utcDeadline(value: string): string | null {
@@ -74,7 +74,8 @@ async function validationError(response: Response) {
       @else if (saved(); as activity) {
         Zapisano aktywność.
         @if ((filters().kind && filters().kind !== activity.kind) ||
-             (filters().status && filters().status !== activity.status)) {
+             (filters().status && filters().status !== activity.status) ||
+             (filters().dueDay && (!activity.dueAt || activity.dueAt.slice(0, 10) > filters().dueDay))) {
           Wybrane filtry ukrywają nową aktywność.
         } @else {
           Może być na innej stronie listy.
@@ -85,11 +86,11 @@ async function validationError(response: Response) {
 })
 export class ActivityForm {
   readonly customer = input.required<{ id: string } | null>();
-  readonly filters = input.required<{ kind: string; status: string }>();
+  readonly filters = input.required<ActivityFilters>();
   readonly created = output<void>();
   readonly saving = signal(false);
   protected readonly open = signal(false);
-  protected readonly saved = signal<Pick<QuickActivity, 'kind' | 'status'> | null>(null);
+  protected readonly saved = signal<Pick<QuickActivity, 'kind' | 'status' | 'dueAt'> | null>(null);
   protected readonly error = signal('');
   protected readonly zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   private readonly session = inject(Session);
@@ -139,7 +140,7 @@ export class ActivityForm {
           : 'Brak uprawnień do dodania aktywności, powiązania klienta lub zapisu wymaganych pól.');
       } else if (response.status === 201) {
         this.toggle();
-        this.saved.set({ kind, status });
+        this.saved.set({ kind, status, dueAt });
         this.created.emit();
       } else throw new Error();
     } catch {

@@ -1,7 +1,7 @@
 import { Component, DestroyRef, inject, input, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
-import { ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, openTask, Session } from './session';
+import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, openTask, Session, validUtcDay } from './session';
 
 @Component({
   selector: 'app-activity-list',
@@ -23,13 +23,22 @@ import { ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, openTask, 
             @for (key of statusKeys; track key) { <option [value]="key">{{ statuses[key] }}</option> }
           </select>
         </label>
+        @if (customer() === null) {
+          <label>Termin do (UTC)
+            <input #day type="date" min="0001-01-01" max="9999-12-31" [disabled]="completing()"
+              aria-describedby="due-help" [attr.aria-invalid]="invalidDay()" (input)="filterDay(day)" />
+          </label>
+          <small id="due-help">Do końca wybranego dnia UTC włącznie. Pomija aktywności bez terminu.</small>
+        }
       </div>
       <div role="status">
         @if (completing()) { Oznaczanie zadania jako ukończone… }
         @else if (completed()) { Oznaczono zadanie jako ukończone. }
       </div>
       @let result = page();
-      @if (result === null) {
+      @if (invalidDay()) {
+        <p role="alert">Podaj poprawną datę lub wyczyść pole terminu.</p>
+      } @else if (result === null) {
         <p role="status">Pobieranie aktywności…</p>
       } @else if (result === 'denied') {
         <av-message severity="warn" text="Brak uprawnień do odczytu aktywności." />
@@ -103,7 +112,8 @@ export class ActivityList {
   private readonly formatter = new Intl.DateTimeFormat('pl-PL', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
   });
-  readonly filters = signal({ kind: '', status: '' });
+  readonly filters = signal<ActivityFilters>({ kind: '', status: '', dueDay: '' });
+  protected readonly invalidDay = signal(false);
   private request?: AbortController;
   private current = 1;
 
@@ -120,7 +130,15 @@ export class ActivityList {
   }
 
   protected filter(kind: string, status: string) {
-    this.filters.set({ kind, status });
+    this.filters.update(filters => ({ ...filters, kind, status }));
+    void this.load(1);
+  }
+
+  protected filterDay(input: HTMLInputElement) {
+    const dueDay = input.value;
+    const invalid = !input.validity.valid || (dueDay !== '' && !validUtcDay(dueDay));
+    this.invalidDay.set(invalid);
+    this.filters.update(filters => ({ ...filters, dueDay: invalid ? '' : dueDay }));
     void this.load(1);
   }
 
@@ -156,14 +174,15 @@ export class ActivityList {
     this.completed.set(completed);
     this.allowed.set(false);
     this.request?.abort();
-    const request = this.request = new AbortController();
     this.current = page;
     this.page.set(null);
+    if (this.invalidDay()) return;
+    const request = this.request = new AbortController();
     try {
       const customer = this.customer();
       const { kind, status } = this.filters();
       const result = customer === null
-        ? await this.session.allActivities(page, kind, status, request.signal)
+        ? await this.session.allActivities(page, this.filters(), request.signal)
         : await this.session.activities(customer.id, page, kind, status, request.signal);
       if (request.signal.aborted) return;
       this.page.set(result);
