@@ -1,6 +1,7 @@
 import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { AvButton } from 'avero-ui/button';
+import { RecordDetail } from './record-detail';
 import { Session } from './session';
 
 interface Hit {
@@ -14,16 +15,9 @@ interface Results {
   nextCursor: string | null;
 }
 
-interface Detail {
-  name: string;
-  email: string | null;
-  phone: string | null;
-  kind: Hit['kind'];
-}
-
 @Component({
   selector: 'app-name-search',
-  imports: [AvButton, RouterLink],
+  imports: [AvButton, RouterLink, RecordDetail],
   styleUrl: './customers.scss',
   template: `
     <h1>Klienci i kontakty</h1>
@@ -47,7 +41,7 @@ interface Detail {
               @for (hit of results.items; track hit.kind + hit.id) {
                 <li>
                   <div><span>{{ kinds[hit.kind] }}</span> <strong>{{ hit.label }}</strong></div>
-                  <button avButton variant="secondary" (click)="load(null, hit)"
+                  <button avButton variant="secondary" (click)="open(hit)"
                     [attr.aria-label]="'Otwórz ' + kinds[hit.kind] + ' ' + hit.label">Otwórz</button>
                 </li>
               }
@@ -59,11 +53,11 @@ interface Detail {
             <p role="status">Brak wyników. Sprawdź pisownię lub wpisz krótszy fragment.</p>
           }
         }
-        @if (detail(); as record) {
-          <h2>{{ kinds[record.kind] }} — {{ record.name }}</h2>
-          <p>E-mail: {{ record.email || '—' }}</p>
-          <p>Telefon: {{ record.phone || '—' }}</p>
-          <button avButton variant="secondary" (click)="load()">Wróć do wyników</button>
+        @if (selected(); as hit) {
+          <app-record-detail [kind]="hit.kind" [id]="hit.id" (denied)="term.set('')" />
+          @if (valid()) {
+            <button avButton variant="secondary" (click)="load()">Wróć do wyników</button>
+          }
         }
       } @else {
         @if (session.state() === 'expired') { <p role="alert">Sesja wygasła.</p> }
@@ -77,7 +71,7 @@ export class NameSearch {
   protected readonly kinds = { Customer: 'Klient', Contact: 'Kontakt' };
   protected readonly term = signal('');
   protected readonly page = signal<Results | null>(null);
-  protected readonly detail = signal<Detail | null>(null);
+  protected readonly selected = signal<Pick<Hit, 'kind' | 'id'> | null>(null);
   protected readonly error = signal('');
   protected readonly loading = signal(false);
   private controller?: AbortController;
@@ -100,21 +94,24 @@ export class NameSearch {
     this.controller?.abort();
     this.term.set(value);
     this.page.set(null);
-    this.detail.set(null);
+    this.selected.set(null);
     this.error.set('');
     this.loading.set(false);
   }
 
-  protected async load(cursor: string | null = null, hit?: Hit) {
+  protected open(hit: Hit) {
+    this.change(this.term());
+    this.selected.set({ kind: hit.kind, id: hit.id });
+  }
+
+  protected async load(cursor: string | null = null) {
     if (!this.valid() || this.loading()) return;
     this.change(this.term());
     this.loading.set(true);
     this.controller = new AbortController();
     const { signal } = this.controller;
     try {
-      const response = await (hit
-        ? hit.kind === 'Contact' ? this.session.contact(hit.id, signal) : this.session.customer(hit.id, signal)
-        : this.session.searchNames(this.term().trim(), cursor, signal));
+      const response = await this.session.searchNames(this.term().trim(), cursor, signal);
       if (!response || signal.aborted) return;
       if (response.status === 403) {
         this.change('');
@@ -125,24 +122,14 @@ export class NameSearch {
         this.error.set('Nie można pobrać kolejnej strony. Wyszukaj ponownie.');
         return;
       }
-      if (response.status === 404 && hit) {
-        this.error.set('Nie znaleziono rekordu. Wyszukaj ponownie.');
-        return;
-      }
       if (!response.ok) throw new Error();
       const data = await response.json();
       if (signal.aborted) return;
-      if (hit) {
-        if (data.id !== hit.id) throw new Error();
-        const name = hit.kind === 'Contact' ? data.firstName + ' ' + data.lastName : data.name;
-        this.detail.set({ kind: hit.kind, name, email: data.email, phone: data.phone });
-      } else {
-        const { items, nextCursor }: Results = data;
-        if (!Array.isArray(items) || items.some(item =>
-            !['Customer', 'Contact'].includes(item.kind) || typeof item.label !== 'string') ||
-            !(nextCursor === null || typeof nextCursor === 'string' && nextCursor.length <= 1024)) throw new Error();
-        this.page.set({ items, nextCursor });
-      }
+      const { items, nextCursor }: Results = data;
+      if (!Array.isArray(items) || items.some(item =>
+          !['Customer', 'Contact'].includes(item.kind) || typeof item.label !== 'string') ||
+          !(nextCursor === null || typeof nextCursor === 'string' && nextCursor.length <= 1024)) throw new Error();
+      this.page.set({ items, nextCursor });
     } catch {
       if (!signal.aborted) this.error.set('Nie udało się pobrać danych. Spróbuj ponownie.');
     } finally {

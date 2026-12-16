@@ -2,20 +2,24 @@ import { Component, DestroyRef, effect, inject, input, output, signal } from '@a
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
 import { ContactForm } from './contact-form';
+import { RecordDetail } from './record-detail';
 import { ContactPage, Session } from './session';
 
 @Component({
   selector: 'app-customer-contacts',
-  imports: [AvButton, AvMessage, ContactForm],
+  imports: [AvButton, AvMessage, ContactForm, RecordDetail],
   styleUrl: './customers.scss',
   styles: ':host { width: 100%; }',
   template: `
     <section>
       <button avButton variant="secondary" [disabled]="editor.saving()" (click)="closed.emit()">Wróć do klientów</button>
       <h2>Kontakty — {{ customer().name }}</h2>
-      <app-contact-form #editor [customerId]="customer().id" (created)="load(1)" />
+      <app-contact-form #editor [hidden]="!!selected()" [customerId]="customer().id" (created)="load(1)" />
       @let result = page();
-      @if (result === null) {
+      @if (selected(); as contact) {
+        <app-record-detail kind="Contact" [id]="contact.id" [customerId]="customer().id" />
+        <button avButton variant="secondary" (click)="load()">Wróć do kontaktów</button>
+      } @else if (result === null) {
         <p role="status">Pobieranie kontaktów…</p>
       } @else if (result === 'denied') {
         <av-message severity="warn" text="Brak uprawnień do odczytu kontaktów." />
@@ -37,6 +41,8 @@ import { ContactPage, Session } from './session';
                   @if (contact.phone) { <div>{{ contact.phone }}</div> }
                 </div>
                 <span>{{ contact.isActive ? 'Aktywny' : 'Nieaktywny' }}</span>
+                <button avButton variant="secondary" [disabled]="editor.saving()" (click)="open(contact.id)"
+                  [attr.aria-label]="'Otwórz kontakt ' + contact.firstName + ' ' + contact.lastName">Otwórz</button>
               </li>
             }
           </ul>
@@ -57,6 +63,7 @@ import { ContactPage, Session } from './session';
 export class CustomerContacts {
   readonly customer = input.required<{ id: string; name: string }>();
   readonly closed = output<void>();
+  protected readonly selected = signal<{ id: string } | null>(null);
   protected readonly page = signal<ContactPage | 'denied' | 'error' | null>(null);
   private readonly session = inject(Session);
   private request?: AbortController;
@@ -78,7 +85,13 @@ export class CustomerContacts {
     return Math.ceil(result.totalCount / result.pageSize);
   }
 
+  protected open(id: string) {
+    this.page.set(null);
+    this.selected.set({ id });
+  }
+
   protected async load(page = this.current) {
+    this.selected.set(null);
     this.request?.abort();
     const request = this.request = new AbortController();
     this.current = page;

@@ -104,8 +104,9 @@ describe('Customers list', () => {
   const customers = () => Response.json({
     items: [{ id, name: 'Demo', status: 'Lead' }], page: 1, pageSize: 20, totalCount: 1,
   });
-  const contacts = (customerId = id) => Response.json({
-    items: [{ id: '1', customerId, firstName: 'Anna', lastName: 'Test', isActive: true,
+  const contactId = '20000000-0000-4000-8000-000000000003';
+  const contacts = (customerId = id, recordId = contactId) => Response.json({
+    items: [{ id: recordId, customerId, firstName: 'Anna', lastName: 'Test', isActive: true,
       jobTitle: 'Kierownik', phone: '123', email: 'test@example.test' }],
     page: 1, pageSize: 20, totalCount: 21,
   });
@@ -236,6 +237,74 @@ describe('Customers list', () => {
     expect(root.querySelector('form')).toBeNull();
     expect(root.textContent).not.toContain('Zapisano kontakt');
     expect(fetchPage).toHaveBeenCalledTimes(4);
+  });
+
+  const detail = { id: contactId, customerId: id, firstName: 'Anna', lastName: 'Nowa',
+    phone: '456', email: 'new@example.test' };
+
+  it('reads fresh details, hides the list and returns to a refreshed page with the draft intact', async () => {
+    await contactDraft();
+    fetchPage.mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(contacts());
+    click('Otwórz');
+    await visible('Kontakt — Anna Nowa');
+    expect(root.textContent).toContain('new@example.test');
+    expect(root.querySelector('li')).toBeNull();
+    expect(fetchPage.mock.calls[2][0]).toBe('http://127.0.0.1:4200/api/contacts/' + contactId);
+    click('Wróć do kontaktów');
+    await visible('Anna Test');
+    expect(root.textContent).not.toContain('new@example.test');
+    expect(root.querySelector('input')!.value).toBe(' Jan ');
+    expect(fetchPage.mock.calls[3][0]).toBe(fetchPage.mock.calls[1][0]);
+  });
+
+  it.each([[401, 'Sesja wygasła'], [403, 'Brak uprawnień'], [404, 'Nie znaleziono']] as const)(
+    'hides stale contact data on detail %i', async (status, text) => {
+      fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(contacts())
+        .mockResolvedValueOnce(new Response(null, { status }));
+      await openContacts();
+      await visible('Anna Test');
+      click('Otwórz');
+      await visible(text);
+      expect(root.textContent).not.toContain('Anna Test');
+      expect(root.textContent).not.toContain('test@example.test');
+    });
+
+  it.each([{ id }, { customerId: null }, { customerId: contactId }])(
+    'rejects a mismatched contact or customer %j', async override => {
+      fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(contacts())
+        .mockResolvedValueOnce(Response.json({ ...detail, ...override }));
+      await openContacts();
+      await visible('Anna Test');
+      click('Otwórz');
+      await visible('Nie znaleziono');
+      expect(root.textContent).not.toContain('new@example.test');
+    });
+
+  it('never follows a URL supplied as a contact ID', async () => {
+    fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(contacts(id, 'https://example.test'));
+    await openContacts();
+    await visible('Anna Test');
+    click('Otwórz');
+    await visible('Nie udało się pobrać');
+    expect(fetchPage).toHaveBeenCalledTimes(2);
+  });
+
+  it('aborts pending details and drops the customer on identity change', async () => {
+    const slow = pendingResponse();
+    fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(contacts())
+      .mockReturnValueOnce(slow.promise).mockResolvedValueOnce(response('Other'));
+    await openContacts();
+    await visible('Anna Test');
+    click('Otwórz');
+    await visible('Wczytywanie');
+    TestBed.inject(Session).identityRevision.update(value => value + 1);
+    await visible('Other');
+    expect(fetchPage.mock.calls[2][1].signal.aborted).toBe(true);
+    slow.resolve(Response.json(detail));
+    await slow.promise;
+    TestBed.tick();
+    expect(root.textContent).not.toContain('new@example.test');
+    expect(root.textContent).not.toContain('Demo');
   });
 
   it('uses the selected customer, clears contacts on paging and retries the failed page', async () => {
