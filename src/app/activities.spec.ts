@@ -229,7 +229,8 @@ describe('Activities directory', () => {
     it('reads plain text by ID and reloads page two with all filters intact', async () => {
       await start();
       request.mockResolvedValueOnce(notes()).mockResolvedValueOnce(notes()).mockResolvedValueOnce(notes())
-        .mockResolvedValueOnce(notes(2)).mockResolvedValueOnce(detail()).mockResolvedValueOnce(notes(2));
+        .mockResolvedValueOnce(notes(2)).mockResolvedValueOnce(detail()).mockResolvedValueOnce(new Response(null, { status: 403 }))
+        .mockResolvedValueOnce(notes(2));
       select(0, 'Note');
       select(1, 'Planned');
       type(day, '2030-01-02');
@@ -244,14 +245,76 @@ describe('Activities directory', () => {
       expect(root.querySelectorAll('time')).toHaveLength(3);
       expect(root.textContent).toContain('23:15 UTC');
       expect(request.mock.calls[5][0]).toBe('http://127.0.0.1:4200/api/activities/' + id);
+      expect(root.textContent).not.toContain('Edytuj aktywność');
       click('Wróć do aktywności');
       await visible('Strona 2');
       expect(root.textContent).not.toContain(description);
-      expect(request.mock.calls[6][0]).toBe(request.mock.calls[4][0]);
-      expect(Object.fromEntries(new URL(request.mock.calls[6][0]).searchParams)).toEqual({
+      expect(request.mock.calls[7][0]).toBe(request.mock.calls[4][0]);
+      expect(Object.fromEntries(new URL(request.mock.calls[7][0]).searchParams)).toEqual({
         page: '2', pageSize: '20', kind: 'Note', status: 'Planned', dueBefore: '2030-01-02T23:59:59.999999Z',
       });
-      expect(request).toHaveBeenCalledTimes(7);
+      expect(request).toHaveBeenCalledTimes(8);
+    });
+
+    const dueAt = '2024-10-27T02:15:43.123456+01:00';
+    const original = { ...note, description: 'a\r\nb', dueAt, version: 9 };
+    const editMeta = () => Response.json({ entityType: 'activities.activity', scope: 'entity', operations: [{
+      key: 'update-basic-details', isGranted: true, httpMethod: 'PUT', route: '/api/activities/{id}/basic-details',
+      requiredPermissions: ['activities.update'], expectedVersionLocation: 'body.expectedVersion',
+      allowedRecordStatuses: ['Planned'],
+    }] });
+    async function edit() {
+      vi.stubEnv('TZ', 'Europe/Warsaw');
+      await start();
+      request.mockResolvedValueOnce(Response.json(original)).mockResolvedValueOnce(editMeta());
+      click('Otwórz');
+      await visible('Edytuj aktywność');
+      click('Edytuj aktywność');
+      await visible('Zapisz zmiany');
+      type('app-activity-edit input', 'Szkic');
+    }
+
+    it('preserves the second DST occurrence, microseconds, CRLF and detail version until explicitly changed', async () => {
+      await edit();
+      const deadline = 'app-activity-edit input[type=datetime-local]';
+      expect(root.querySelector<HTMLInputElement>(deadline)?.value).toBe('2024-10-27T02:15');
+      request.mockResolvedValueOnce(new Response(null, { status: 400 }))
+        .mockResolvedValueOnce(new Response(null, { status: 409 }));
+      click('Zapisz zmiany');
+      click('Zapisz zmiany');
+      await visible('Sprawdź temat');
+      const expected = { subject: 'Szkic', description: original.description, expectedVersion: 9, dueAt };
+      expect(request.mock.calls[3][0]).toBe('http://127.0.0.1:4200/api/activities/' + id + '/basic-details');
+      expect(request.mock.calls[3][1].method).toBe('PUT');
+      expect(JSON.parse(request.mock.calls[3][1].body)).toEqual(expected);
+      type(deadline, '2024-03-31T02:30');
+      click('Zapisz zmiany');
+      await visible('Podaj poprawny termin');
+      expect(request).toHaveBeenCalledTimes(4);
+      type(deadline, '2024-10-27T02:30');
+      type('app-activity-edit textarea', '');
+      click('Zapisz zmiany');
+      await visible('Konflikt wersji');
+      expect(JSON.parse(request.mock.calls[4][1].body)).toEqual({
+        ...expected, description: null, dueAt: '2024-10-27T00:30:00.000Z',
+      });
+      expect(root.textContent).not.toContain('Zapisz zmiany');
+      expect(root.querySelector<HTMLInputElement>('app-activity-edit input')?.value).toBe('Szkic');
+    });
+
+    it.each(['identity', '401'])('removes the editor on %s during save', async reason => {
+      await edit();
+      if (reason === '401') request.mockResolvedValueOnce(new Response(null, { status: 401 }));
+      else request.mockReturnValueOnce(new Promise(() => {})).mockResolvedValueOnce(empty());
+      click('Zapisz zmiany');
+      if (reason === 'identity') {
+        await visible('Zapisywanie');
+        client.tokenParsed.tenant_id = 'second';
+        client.onAuthRefreshSuccess();
+        await visible('Brak aktywności');
+      } else await visible('Sesja wygasła');
+      expect(request.mock.calls[3][1].signal.aborted).toBe(true);
+      expect(root.querySelector('app-activity-edit')).toBeNull();
     });
 
     it('does not open malformed IDs or send them to the API', async () => {

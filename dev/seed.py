@@ -111,6 +111,8 @@ elif sys.argv[2] == 'contacts-fixture':
                              email='long.address.for.mobile.layout@example.test', customFields={}))
     api('contacts', dict(customerId=second['id'], firstName='Jan', lastName='Drugi', customFields={}))
 elif sys.argv[2] == 'activities-fixture':
+    api('custom-field-definitions', dict(entityType='activities.activity', key='marker', type='Text',
+        configuration=dict(label='Marker')))
     demo = api('customers?search=Demo', None, 'GET')['items'][0]
     second = api('customers?search=Second', None, 'GET')['items'][0]
     contact = api('contacts?customerId=' + demo['id'], None, 'GET')['items'][0]
@@ -118,7 +120,9 @@ elif sys.argv[2] == 'activities-fixture':
     for number in range(1, 22):
         api('activities', dict(customerId=demo['id'], subject=f'Task {number:02}', kind='Task',
                                status='InProgress' if number == 21 else 'Planned',
-                               dueAt=boundary.get(number, f'2030-01-{number:02}T12:30:00+02:00'), customFields={}))
+                               dueAt=boundary.get(number, f'2030-01-{number:02}T12:30:00+02:00'),
+                               description='Preserved text' if number == 2 else None,
+                               customFields={'marker': 'retain'} if number == 2 else {}))
     api('activities', dict(customerId=demo['id'], subject='Direct note', kind='Note', status='InProgress',
                            description='Pierwszy wiersz\n<b>Drugi wiersz</b>'))
     api('activities', dict(contactId=contact['id'], subject='Contact only', kind='Note', status='Planned'))
