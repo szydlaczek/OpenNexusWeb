@@ -232,6 +232,49 @@ async function check(browser, scenario) {
   }
   await Promise.all([customers(200), click('Odśwież')]);
   await visible('Demo Web');
+  grant('opportunities-reader');
+  try {
+    const endpoint = base + '/api/sales/opportunities';
+    const requests = [];
+    const track = request => {
+      if (request.url().startsWith(base + '/api/')) requests.push([request.method(), request.url()]);
+    };
+    page.on('request', track);
+    const url = number => endpoint + '?page=' + number + '&pageSize=20';
+    const [first] = await Promise.all([
+      page.waitForResponse(url(1)), page.getByRole('link', { name: 'Szanse sprzedaży', exact: true }).click(),
+    ]);
+    assert.equal(first.status(), 200);
+    assert.match(first.headers()['content-type'], /^application\/json/);
+    assert.equal((await first.json()).totalCount, 21);
+    const profile = await page.request.get('http://127.0.0.1:5080/api/me', {
+      headers: { Authorization: await first.request().headerValue('authorization') }, maxRedirects: 0,
+    });
+    assert.deepEqual((await profile.json()).permissions, ['sales.opportunities.read']);
+    const titles = Array.from({ length: 21 }, (_, index) => 'Demo deal ' + (index + 1));
+    for (const number of [1, 2]) {
+      if (number === 2) await click('Następna');
+      await visible('Liczba szans: 21 · Strona ' + number + ' z 2');
+      assert.equal(page.url(), base + '/opportunities');
+      const expected = number === 1 ? titles.slice(0, 20) : titles.slice(20);
+      assert.deepEqual(await page.locator('main li strong').allTextContents(), expected);
+      assert.deepEqual(await page.locator('main li span').allTextContents(), expected.map(() => 'Otwarta'));
+      assert.equal(await page.locator('main li button, main a, main form').count(), 0);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    }
+    grant('deny');
+    const [denied] = await Promise.all([page.waitForResponse(url(2)), click('Odśwież')]);
+    assert.equal(denied.status(), 403);
+    await visible('Brak uprawnień do odczytu szans sprzedaży');
+    assert.equal(await page.locator('main li, main nav').count(), 0);
+    page.off('request', track);
+    assert.deepEqual(requests, [1, 2, 2].map(n => ['GET', url(n)]));
+    console.log('Opportunities read only, two isolated pages, no related requests and revoked 403 passed');
+  } finally {
+    grant('allow');
+  }
+  await Promise.all([customers(200), page.getByRole('link', { name: 'Klienci', exact: true }).click()]);
+  await visible('Demo Web');
   grant('contacts-fixture');
   grant('contacts-reader');
   try {

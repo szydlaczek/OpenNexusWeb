@@ -108,11 +108,15 @@ Edit subject, description and due time through the granted versioned basic-detai
 
 Open [contact activities](dev/README.md#contact-activities) on demand after a successful contact read. Keep every page and filter scoped to `contactId`. Verify independent activity access without customer lookups and return to the same contacts page.
 
-### WEB-26 — Create a note or task for a contact (In review)
+### WEB-26 — Create a note or task for a contact (Done, [PR #31](https://github.com/szydlaczek/OpenNexusWeb/pull/31))
 
 Reuse the quick form in [contact activities](dev/README.md#contact-activities). Send only the selected contact link. Keep the draft on rejection and distinguish successful creation from denied list access.
 
-Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
+### WEB-27 — Read sales opportunities (In review)
+
+Open **Szanse sprzedaży** from the authenticated menu. Show only the title and status from `GET /api/sales/opportunities` in pages of 20. Verify [isolation and revocation](dev/README.md#sales-opportunities) with only `sales.opportunities.read`.
+
+Pipeline navigation remains a candidate for a later milestone. Deletion and a configurable custom fields UI remain out of scope.
 
 ## WEB-01 verification
 
