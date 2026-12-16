@@ -81,7 +81,15 @@ async function check(browser, scenario) {
     ]);
     assert.equal(spec.status(), 200);
     assert.ok(!(await spec.request().headerValue('authorization')));
-    assert.ok((await spec.json()).paths['/api/search'].post);
+    const documentSpec = await spec.json();
+    assert.ok(documentSpec.paths['/api/search'].post);
+    const edit = documentSpec.paths['/api/contacts/{id}/basic-details'].put;
+    assert.ok(edit.responses['409']);
+    const ref = edit.requestBody.content['application/json'].schema.$ref;
+    const schema = documentSpec.components.schemas[ref.split('/').at(-1)];
+    assert.deepEqual(schema.required.sort(), ['expectedVersion', 'firstName', 'isActive', 'lastName']);
+    assert.deepEqual(Object.keys(schema.properties).sort(),
+      ['email', 'expectedVersion', 'firstName', 'isActive', 'jobTitle', 'lastName', 'phone']);
     await docs.locator('.opblock-post .opblock-summary-path').filter({ hasText: '/api/search' }).first().waitFor();
     await docs.close();
     console.log('Swagger UI rendered POST /api/search from anonymous OpenAPI 200 alongside Owner on the same stack');
@@ -132,6 +140,62 @@ async function check(browser, scenario) {
     await visible('Maria Zima');
     assert.equal(writes, 1);
     console.log('Owner contact validation 400, single 201 with Location and customer readback passed');
+
+    const editId = grant('contact-edit-fixture').toString().trim();
+    assert.match(editId, /^[a-f0-9-]{36}$/);
+    const url = base + '/api/contacts/' + editId;
+    const basic = url + '/basic-details';
+    const local = { headers: { Authorization: await created.request().headerValue('authorization') }, maxRedirects: 0 };
+    const values = { lastName: 'Zulu', email: 'office@example.test', phone: '123', jobTitle: 'Manager', isActive: false };
+    async function verifyContact(firstName, version, phone) {
+      const read = await page.request.get(url, local);
+      assert.equal(read.status(), 200);
+      const data = await read.json();
+      assert.deepEqual(data, {
+        ...data, ...values, id: editId, customerId, firstName, version, phone,
+        customFields: { region: 'east', restricted: 'sample' },
+      });
+    }
+    await click('Odśwież');
+    await click('Otwórz kontakt Karol Zulu');
+    const firstName = page.getByLabel('Imię (wymagane)');
+    const save = page.getByRole('button', { name: 'Zapisz kontakt' });
+    const put = () => page.waitForResponse(r => r.url() === basic && r.request().method() === 'PUT');
+    const updates = [];
+    page.on('request', r => {
+      if (r.method() === 'PUT') updates.push(r.url());
+    });
+    await click('Edytuj kontakt');
+    await firstName.fill('Marek');
+    const [renamed] = await Promise.all([put(), save.evaluate(button => { button.click(); button.click(); })]);
+    assert.equal(renamed.status(), 200);
+    assert.deepEqual(renamed.request().postDataJSON(), { ...values, firstName: 'Marek', expectedVersion: 1 });
+    await visible('Kontakt — Marek Zulu');
+    await verifyContact('Marek', 2, '123');
+    await click('Edytuj kontakt');
+    await page.getByLabel('Telefon').fill('');
+    const [cleared] = await Promise.all([put(), save.click()]);
+    assert.equal(cleared.status(), 200);
+    assert.deepEqual(cleared.request().postDataJSON(), { ...values, firstName: 'Marek', expectedVersion: 2, phone: null });
+    await visible('Telefon: —');
+    await verifyContact('Marek', 3, null);
+    await click('Edytuj kontakt');
+    await firstName.fill('Szkic');
+    const concurrent = await page.request.put(basic, {
+      ...local, data: { ...values, firstName: 'Kamil', expectedVersion: 3, phone: null },
+    });
+    assert.equal(concurrent.status(), 200);
+    const [conflict] = await Promise.all([put(), save.click()]);
+    assert.equal(conflict.status(), 409);
+    await visible('Wczytaj aktualną wersję');
+    assert.equal(await firstName.inputValue(), 'Szkic');
+    assert.equal(await save.count(), 0);
+    await verifyContact('Kamil', 4, null);
+    await click('Wczytaj aktualną wersję');
+    await save.waitFor();
+    assert.equal(await firstName.inputValue(), 'Kamil');
+    assert.deepEqual(updates, [basic, basic, basic]);
+    console.log('Contact basic PUT preserved optional values, link and custom fields, cleared only phone and handled stale 409');
     await click('Wyloguj się');
     await visible('Zaloguj się, aby');
     await context.close();
@@ -184,7 +248,7 @@ async function check(browser, scenario) {
       assert.equal(response.status(), 200);
       const result = await response.json();
       assert.ok(result.items.every(item => item.customerId === customer.id));
-      assert.equal(result.totalCount, customer === demo ? 22 : 1);
+      assert.equal(result.totalCount, customer === demo ? 23 : 1);
       await visible('Liczba kontaktów: ' + result.totalCount + ' · Strona ' + number);
       assert.deepEqual(await page.locator('li strong').allTextContents(), names);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -201,12 +265,26 @@ async function check(browser, scenario) {
     }
     await contacts('Kontakty klienta Demo Web', demo, 1,
       Array.from({ length: 20 }, (_, i) => 'Anna Test ' + String(i + 1).padStart(2, '0')));
-    const names = ['Anna Test 21', 'Maria Zima'];
+    const names = ['Anna Test 21', 'Maria Zima', 'Kamil Zulu'];
     const pageTwo = await contacts('Następna', demo, 2, names);
     await openContact(pageTwo[1], 200);
     await visible('Kontakt — Maria Zima');
     await visible('maria@example.test');
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await click('Edytuj kontakt');
+    await visible('Brak uprawnień do edycji kontaktu');
+    assert.equal(await page.getByRole('button', { name: 'Zapisz kontakt' }).count(), 0);
+    const target = pageTwo[2];
+    assert.deepEqual(target.customFields, { region: 'east' });
+    const reader = { headers: { Authorization: await list.request().headerValue('authorization') }, maxRedirects: 0 };
+    const contactUrl = base + '/api/contacts/' + target.id;
+    const rejected = await page.request.put(contactUrl + '/basic-details', { ...reader, data: {
+      firstName: 'Denied', lastName: target.lastName, isActive: target.isActive, expectedVersion: target.version,
+      email: target.email, phone: target.phone, jobTitle: target.jobTitle,
+    } });
+    assert.equal(rejected.status(), 403);
+    assert.deepEqual(await (await page.request.get(contactUrl, reader)).json(), target);
+    console.log('Reader edit blocked by metadata and PUT 403, original contact unchanged');
     await contacts('Wróć do kontaktów', demo, 2, names);
     console.log('Contact detail by ID and return to the same customer on page two passed');
     await back();
@@ -567,6 +645,7 @@ async function check(browser, scenario) {
     assert.deepEqual(contactsOnly.items.map(x => x.kind), ['Contact']);
     await open(contactsOnly.items[0], 200);
     await visible('ewa@example.test');
+    assert.equal(await page.getByRole('button', { name: 'Edytuj kontakt' }).count(), 0);
     await find('Serwis');
     grant('deny');
     await open(contactsOnly.items[0], 403);

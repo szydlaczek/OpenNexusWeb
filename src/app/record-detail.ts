@@ -1,4 +1,4 @@
-import { Component, effect, inject, input, output, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, output, signal } from '@angular/core';
 import { Session } from './session';
 
 interface Detail {
@@ -30,12 +30,20 @@ export class RecordDetail {
   readonly customerId = input<string>();
   readonly denied = output<void>();
   protected readonly detail = signal<Detail | null>(null);
+  readonly ready = computed(() => this.detail() !== null);
+  private readonly refresh = signal(0);
+
+  reload() {
+    this.refresh.update(value => value + 1);
+  }
+
   protected readonly error = signal('');
   private readonly session = inject(Session);
 
   constructor() {
     const revision = this.session.identityRevision();
     effect(onCleanup => {
+      this.refresh();
       this.detail.set(null);
       this.error.set('');
       if (this.session.identityRevision() !== revision || this.session.state() !== 'authenticated') return;
