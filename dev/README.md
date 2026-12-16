@@ -61,6 +61,8 @@ The [contact API](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d7
 
 ## Contact editing
 
+For an unlinked contact, choose **Kontakty** from the main navigation, then **Otwórz** and **Edytuj kontakt**. The list, details and fresh edit read must all return an explicit `customerId: null`. Linked contacts remain read-only here. The disposable Chrome smoke checks the `contacts-editor` fixture with only `contacts.read` and `contacts.update`, changes a first name, revokes update before a second save and verifies the 403 and retained draft. It returns to page two and verifies the optional values, lack of a link and both stored custom fields, including one hidden from the editor.
+
 As Owner, choose **Kontakty** on a customer, then **Otwórz** and **Edytuj kontakt**. The editor checks the granted `update-basic-details` operation at `GET /api/metadata/entities/contacts.contact/operations` and reads the contact again. It requires a matching contact and customer, complete basic fields and a positive version. Search stays read-only.
 
 Try changing just the first name. Reopen the contact and check the email, phone and job title. Clear only the phone and verify that the other values survive. The [API](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d750b7b10c711236ed8f8c0142da/api/specs/contacts-activities.md#contact-basic-details) treats either omission or null as clearing an optional field. The form sends all three keys with firstName, lastName, isActive and expectedVersion. Only `PUT /api/contacts/{id}/basic-details` is used. The editor never submits customerId or customFields.

@@ -53,10 +53,15 @@ elif sys.argv[2] == 'contact-edit-fixture':
         customFields={'region': 'east', 'restricted': 'sample'}))
     print(contact['id'])
 elif sys.argv[2] == 'search-fixture':
-    api('contacts', dict(firstName='Iga', lastName='Zwolna', email='iga@example.test'))
+    api('contacts', dict(firstName='Iga', lastName='Zwolna', email='iga@example.test', phone='456',
+        jobTitle='Manager', customFields={'region': 'west', 'restricted': 'private'}))
     company = api('customers', dict(name='Łódź Serwis', email='office@example.test', status='Active'))
     api('contacts', dict(customerId=company['id'], firstName='Ewa', lastName='Serwis',
                          email='ewa@example.test'))
+elif sys.argv[2] == 'verify-standalone':
+    contact, = api('contacts?search=Zwolna', None, 'GET')['items']
+    if contact['customerId'] is not None or contact['customFields'] != {'region': 'west', 'restricted': 'private'}:
+        raise SystemExit('Unexpected standalone contact link or custom fields')
 elif sys.argv[2] == 'hidden-fixture':
     api('custom-field-definitions', dict(entityType='customers.customer', key='probe', type='Text',
         configuration=dict(label='Disposable probe', readPermission='metadata.fields.read')))
@@ -68,19 +73,22 @@ elif sys.argv[2] == 'hidden-fixture':
 elif sys.argv[2] == 'required-activity-field':
     api('custom-field-definitions', dict(entityType='activities.activity', key='reason', type='Text',
         configuration=dict(label='Reason', required=True)))
-elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'contacts-creator', 'activities-reader', 'activities-writer',
-                     'activities-without-customer', 'writer-fixture', 'field-reader-fixture'):
+elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'contacts-creator', 'contacts-editor',
+                     'activities-reader', 'activities-writer', 'activities-without-customer',
+                     'writer-fixture', 'field-reader-fixture'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
-    if sys.argv[2] in ('activities-without-customer', 'contacts-only', 'contacts-creator'):
+    if sys.argv[2] in ('activities-without-customer', 'contacts-only', 'contacts-creator', 'contacts-editor'):
         permissions.remove('customers.read')
     if sys.argv[2] in ('activities-writer', 'activities-without-customer'):
         permissions.append('activities.create')
     if sys.argv[2] in ('activities-reader', 'activities-writer', 'activities-without-customer'):
         permissions.append('activities.read')
-    if sys.argv[2] in ('contacts-reader', 'contacts-only', 'contacts-creator'):
+    if sys.argv[2] in ('contacts-reader', 'contacts-only', 'contacts-creator', 'contacts-editor'):
         permissions.append('contacts.read')
+    if sys.argv[2] == 'contacts-editor':
+        permissions.append('contacts.update')
     if sys.argv[2] == 'contacts-creator':
         permissions.append('contacts.create')
     if sys.argv[2] in ('writer-fixture', 'field-reader-fixture'):

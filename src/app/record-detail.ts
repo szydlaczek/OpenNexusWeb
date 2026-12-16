@@ -2,6 +2,7 @@ import { Component, computed, effect, inject, input, output, signal } from '@ang
 import { Session } from './session';
 
 interface Detail {
+  standalone: boolean;
   name: string;
   email: string | null;
   phone: string | null;
@@ -30,6 +31,7 @@ export class RecordDetail {
   readonly customerId = input<string>();
   readonly denied = output<void>();
   protected readonly detail = signal<Detail | null>(null);
+  readonly standaloneContact = computed(() => this.detail()?.standalone === true);
   readonly ready = computed(() => this.detail() !== null);
   private readonly refresh = signal(0);
 
@@ -72,7 +74,10 @@ export class RecordDetail {
       const names = kind === 'Contact' ? [data.firstName, data.lastName] : [data.name];
       if (names.some(value => typeof value !== 'string' || !value.trim()) ||
           [data.email, data.phone].some(value => value != null && typeof value !== 'string')) throw new Error();
-      this.detail.set({ name: names.join(' '), email: data.email, phone: data.phone });
+      this.detail.set({
+        standalone: kind === 'Contact' && data.customerId === null,
+        name: names.join(' '), email: data.email, phone: data.phone,
+      });
     } catch {
       if (!signal.aborted) this.error.set('Nie udało się pobrać danych. Spróbuj ponownie.');
     }
