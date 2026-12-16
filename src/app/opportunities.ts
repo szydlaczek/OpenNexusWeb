@@ -1,7 +1,7 @@
 import { Component, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
-import { CloseStatus, lossReason, OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecordId } from './session';
+import { OpportunityStatus, lossReason, OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecordId } from './session';
 
 @Component({
   selector: 'app-opportunities',
@@ -28,11 +28,13 @@ import { CloseStatus, lossReason, OpportunityDetail, OpportunityPage, Opportunit
           <button avButton variant="secondary" [disabled]="view === 'saving'" (click)="load(current)">Wróć do szans sprzedaży</button>
           @if (view === 'saving') {
             <p role="status">Zapisywanie statusu…</p>
-          } @else if (view === 'conflict' || view === 'uncertain' || view === 'forbidden') {
+          } @else if (view === 'conflict' || view === 'uncertain' || view === 'forbidden' || view === 'rejected') {
             @if (view === 'conflict') {
               <p role="alert">Szansa uległa zmianie. Odśwież szczegóły i sprawdź aktualny status przed decyzją.</p>
+            } @else if (view === 'rejected') {
+              <p role="alert">Nie otwarto szansy. Sprawdź, czy lejek i etap są nadal aktywne.</p>
             } @else if (view === 'forbidden') {
-              <p role="alert">Brak uprawnień do oznaczenia wyniku szansy.</p>
+              <p role="alert">Brak uprawnień do zmiany statusu szansy.</p>
             } @else {
               <p role="alert">Nie udało się potwierdzić zapisu. Sprawdź aktualny status szansy.</p>
             }
@@ -51,7 +53,11 @@ import { CloseStatus, lossReason, OpportunityDetail, OpportunityPage, Opportunit
               <p class="description lost-reason">{{ view.lostReason }}</p>
             }
             @if (confirming(); as target) {
-              <p>Czy oznaczyć tę szansę jako {{ target === 'Won' ? 'wygraną' : 'przegraną' }}? Spowoduje to jej zamknięcie.</p>
+              @if (target === 'Open') {
+                <p>Czy otworzyć szansę ponownie? Prawdopodobieństwo wróci do wartości etapu. Data zamknięcia i przyczyna przegranej zostaną usunięte.</p>
+              } @else {
+                <p>Czy oznaczyć tę szansę jako {{ target === 'Won' ? 'wygraną' : 'przegraną' }}? Spowoduje to jej zamknięcie.</p>
+              }
               @if (target === 'Lost') {
                 <label>Przyczyna przegranej (wymagana, do 1000 znaków)
                   <textarea #draft required autocomplete="off" spellcheck="false" rows="4"
@@ -60,12 +66,12 @@ import { CloseStatus, lossReason, OpportunityDetail, OpportunityPage, Opportunit
                 @if (invalid()) { <p role="alert">Sprawdź przyczynę. Wpisz od 1 do 1000 znaków.</p> }
               }
               <div class="actions">
-                <button avButton (click)="close(view)">{{ target === 'Won' ? 'Potwierdź wygraną' : 'Potwierdź przegraną' }}</button>
+                <button avButton (click)="transition(view)">{{ confirmations[target] }}</button>
                 <button avButton variant="secondary" (click)="cancel()">Anuluj</button>
               </div>
             } @else {
               @for (action of view.actions; track action) {
-                <button avButton (click)="confirming.set(action)">{{ action === 'Won' ? 'Oznacz jako wygraną' : 'Oznacz jako przegraną' }}</button>
+                <button avButton (click)="confirming.set(action)">{{ labels[action] }}</button>
               }
             }
             <p class="description">{{ view.description || 'Brak opisu.' }}</p>
@@ -127,8 +133,10 @@ export class Opportunities {
   protected readonly statuses = { Open: 'Otwarta', Won: 'Wygrana', Lost: 'Przegrana' };
   protected readonly page = signal<OpportunityPage | 'denied' | 'error' | null>(null);
   protected readonly validRecordId = validRecordId;
-  protected readonly detail = signal<OpportunityDetail | 'saving' | 'conflict' | 'uncertain' | 'forbidden' | 'loading' | 'missing' | 'error' | null>(null);
-  protected readonly confirming = signal<CloseStatus | null>(null);
+  protected readonly detail = signal<OpportunityDetail | 'saving' | 'conflict' | 'uncertain' | 'forbidden' | 'rejected' | 'loading' | 'missing' | 'error' | null>(null);
+  protected readonly labels = { Open: 'Otwórz ponownie', Won: 'Oznacz jako wygraną', Lost: 'Oznacz jako przegraną' };
+  protected readonly confirmations = { Open: 'Potwierdź ponowne otwarcie', Won: 'Potwierdź wygraną', Lost: 'Potwierdź przegraną' };
+  protected readonly confirming = signal<OpportunityStatus | null>(null);
   protected readonly invalid = signal(false);
   protected reason = '';
   protected selectedId = '';
@@ -181,14 +189,14 @@ export class Opportunities {
     this.reason = '';
   }
 
-  protected async close(item: OpportunityDetail) {
+  protected async transition(item: OpportunityDetail) {
     const target = this.confirming();
     if (!this.currentSession() || !target || this.detail() !== item || item.id !== this.selectedId ||
-        !item.actions.includes(target) || item.status !== 'Open') return;
+        !item.actions.includes(target)) return;
     if (target === 'Lost' && !lossReason(this.reason)) return this.invalid.set(true);
     this.detail.set('saving');
     const request = this.request = new AbortController();
-    const result = await this.session.closeOpportunity(item, target, this.reason, request.signal, this.pipeline()?.id ?? null)
+    const result = await this.session.transitionOpportunity(item, target, this.reason, request.signal, this.pipeline()?.id ?? null)
       .catch(() => 'uncertain' as const);
     if (request.signal.aborted || !this.currentSession()) return;
     if (result === 'invalid') {

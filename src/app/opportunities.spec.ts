@@ -102,7 +102,8 @@ describe('Sales opportunities', () => {
     expect(request).toHaveBeenCalledTimes(4);
     expect(root.textContent).not.toContain(draft.trim());
     const lost = { ...selected, status: 'Lost', version: 8 };
-    request.mockResolvedValueOnce(Response.json(lost)).mockResolvedValueOnce(Response.json({ ...lost, lostReason: reason }));
+    request.mockResolvedValueOnce(Response.json(lost)).mockResolvedValueOnce(Response.json({ ...lost, lostReason: reason }))
+      .mockResolvedValueOnce(metadata([lostOnly]));
     type('  ' + reason + '\n');
     click('Potwierdź przegraną');
     click('Potwierdź przegraną');
@@ -110,7 +111,7 @@ describe('Sales opportunities', () => {
     expect(root.querySelector('b, textarea')).toBeNull();
     expect(request.mock.calls[4][0]).toBe(request.mock.calls[1][0] + '/status');
     expect(JSON.parse(request.mock.calls[4][1].body)).toEqual({ status: 'Lost', expectedVersion: 7, reason });
-    expect(request).toHaveBeenCalledTimes(6);
+    expect(request).toHaveBeenCalledTimes(7);
     request.mockResolvedValueOnce(page(1, [Object.assign({}, lost, { lostReason: reason })]));
     click('Wróć do szans sprzedaży');
     await visible('Strona 1');
@@ -153,6 +154,66 @@ describe('Sales opportunities', () => {
     expect(request.mock.calls.every(([, options]) => options.method !== 'POST')).toBe(true);
   });
 
+  const conditional = { condition: 'reopening', isGranted: true, requiredPermissions: ['sales.pipelines.read'] };
+  const reopening = { ...transition, conditionalPermissions: [conditional],
+    transitions: [{ from: 'Won', to: 'Open' }, { from: 'Lost', to: 'Open' }] };
+  async function closed(operation: object, status = 'Won') {
+    const item = { ...selected, status, version: 8, lostReason: status === 'Lost' ? reason : null };
+    request.mockResolvedValueOnce(page(1, [item])).mockResolvedValueOnce(Response.json(item))
+      .mockResolvedValueOnce(metadata([operation]));
+    render();
+    await visible('Oferta');
+    click('Otwórz');
+    await visible(status === 'Won' ? 'Status: Wygrana' : 'Status: Przegrana');
+  }
+
+  it.each([
+    { isGranted: false }, { transitions: [{ from: 'Lost', to: 'Open' }] }, { allowedRecordStatuses: ['Open'] },
+    { conditionalPermissions: [] }, { conditionalPermissions: [conditional, conditional] },
+    { conditionalPermissions: [{ ...conditional, isGranted: false }] },
+    { conditionalPermissions: [{ ...conditional, condition: 'other' }] },
+    { conditionalPermissions: [{ ...conditional, requiredPermissions: ['customers.read'] }] },
+  ])('keeps details readable without an unambiguous reopening grant %#', async overrides => {
+    await closed({ ...reopening, ...overrides });
+    expect(root.textContent).not.toContain('Otwórz ponownie');
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  it.each(['Won', 'Lost'])('reopens %s only on confirmation and omits the reason', async status => {
+    await closed(reopening, status);
+    click('Otwórz ponownie');
+    await visible('Potwierdź ponowne otwarcie');
+    expect(request).toHaveBeenCalledTimes(3);
+    const opened = { ...selected, version: 9 };
+    request.mockResolvedValueOnce(Response.json(opened)).mockResolvedValueOnce(Response.json(opened))
+      .mockResolvedValueOnce(metadata());
+    click('Potwierdź ponowne otwarcie');
+    click('Potwierdź ponowne otwarcie');
+    await visible('Status: Otwarta');
+    expect(root.textContent).not.toContain(reason);
+    expect(request.mock.calls[3][0]).toBe(request.mock.calls[1][0] + '/status');
+    expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ status: 'Open', expectedVersion: 8 });
+    expect(request.mock.calls[4][0]).toBe(request.mock.calls[1][0]);
+    expect(request).toHaveBeenCalledTimes(6);
+  });
+
+  it.each([[400, 'Nie otwarto szansy'], [403, 'Brak uprawnień'], [409, 'uległa zmianie']] as const)(
+    'requires a fresh read after reopening returns %i', async (status, message) => {
+      await closed(reopening, 'Lost');
+      click('Otwórz ponownie');
+      await visible('Potwierdź ponowne otwarcie');
+      request.mockResolvedValueOnce(new Response(null, { status }));
+      click('Potwierdź ponowne otwarcie');
+      await visible(message);
+      expect(root.textContent).not.toContain(reason);
+      expect(root.textContent).not.toContain('Otwórz ponownie');
+      expect(request).toHaveBeenCalledTimes(4);
+      request.mockResolvedValueOnce(Response.json({ ...selected, version: 9 })).mockResolvedValueOnce(metadata());
+      click('Odśwież szczegóły');
+      await visible('Status: Otwarta');
+      expect(request).toHaveBeenCalledTimes(6);
+    });
+
   async function confirm() {
     request.mockResolvedValueOnce(page(1, [selected]))
       .mockResolvedValueOnce(Response.json({ ...selected, version: 5 })).mockResolvedValueOnce(metadata());
@@ -172,7 +233,7 @@ describe('Sales opportunities', () => {
     click('Oznacz jako wygraną');
     await visible('Potwierdź wygraną');
     const won = { ...detail, version: 6 };
-    request.mockResolvedValueOnce(Response.json(won)).mockResolvedValueOnce(Response.json(won));
+    request.mockResolvedValueOnce(Response.json(won)).mockResolvedValueOnce(Response.json(won)).mockResolvedValueOnce(metadata());
     click('Potwierdź wygraną');
     click('Potwierdź wygraną');
     await visible('Status: Wygrana');
@@ -181,7 +242,7 @@ describe('Sales opportunities', () => {
     expect(request.mock.calls[3][1].method).toBe('POST');
     expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ expectedVersion: 5, status: 'Won' });
     expect(request.mock.calls[4][0]).toBe(request.mock.calls[1][0]);
-    expect(request).toHaveBeenCalledTimes(5);
+    expect(request).toHaveBeenCalledTimes(6);
   });
 
   it.each([[403, 'Brak uprawnień'], [404, 'niedostępna'], [409, 'uległa zmianie'],

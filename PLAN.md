@@ -144,9 +144,13 @@ Confirm a win from current details when operation metadata advertises the transi
 
 Require a reason and explicit confirmation when metadata grants Open → Lost. Display the saved reason as text only on fresh detail reads. [Check validation, revocation and linked data](dev/README.md#marking-an-opportunity-as-lost).
 
-### WEB-35 — Organize sales smoke tests (In review)
+### WEB-35 — Organize sales smoke tests (Done, [PR #40](https://github.com/szydlaczek/OpenNexusWeb/pull/40))
 
 Move the four standalone [sales scenarios](e2e/sales.cjs) into one module. [The smoke entry point](dev/smoke.cjs) still controls execution order, browser sessions and fixture cleanup.
+
+### WEB-36 — Reopen a closed opportunity (In review)
+
+Confirm Won → Open or Lost → Open from current details when metadata grants both update and reopening. Verify the new version, cleared closing data and stage probability on [fresh reads](dev/README.md#reopening-an-opportunity).
 
 Deletion and a configurable custom fields UI remain out of scope.
 

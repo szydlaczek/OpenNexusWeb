@@ -93,6 +93,12 @@ Validation errors keep the draft in memory. Cancelling, leaving, losing access o
 
 Use the pinned API from PR #37. It excludes command data from `OpportunityStatusCommand.ToString()`. Infrastructure that captures request bodies may still see the reason.
 
+### Reopening an opportunity
+
+Open a won or lost opportunity, choose **Otwórz ponownie**, then **Potwierdź ponowne otwarcie**. The action requires the matching transition, `sales.opportunities.update` and the granted `reopening` condition for `sales.pipelines.read`. Reading details still requires only opportunity read access. The app sends only the current version and Open status. At submission the API checks permissions and whether the original pipeline and stage are still active.
+
+The disposable Chrome test checks both outcomes, cleared closing data, stage probability and retained links. It also covers an inactive pipeline, revoked pipeline access and a concurrent reopening. Refresh details after a rejection or conflict before deciding again.
+
 ## Contact creation
 
 For a standalone contact, choose **Kontakty** in the main navigation, then **Dodaj kontakt**. The form omits `customerId` and never requests a customer. In the disposable smoke, a Reader with only `contacts.read` gets 403 and keeps the draft. The local `contacts-creator` fixture grants only `contacts.create` and `contacts.read`. Submitting the same draft twice quickly must produce one POST, one 201 and one unlinked record on the refreshed first page for the test surname.
