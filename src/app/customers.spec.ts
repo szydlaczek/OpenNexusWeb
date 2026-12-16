@@ -122,7 +122,7 @@ describe('Customers list', () => {
     for (const value of ['', ' ', '00000000-0000-0000-0000-000000000000', id + '&page=2',
       undefined, null, [id]]) {
       const signal = new AbortController().signal;
-      await expect(session.createActivity(value as string, {
+      await expect(session.createActivity({ type: 'customer', id: value as string }, {
         kind: 'Task', status: 'Planned', subject: 'x', description: null, dueAt: null,
       }, signal)).rejects.toThrow();
       await expect(session.createContact(value as string, {
@@ -487,13 +487,13 @@ describe('Customers list', () => {
     const signal = new AbortController().signal;
     const draft = { kind: 'Note', status: 'Planned', subject: 'Test', description: null, dueAt: null } as const;
     for (const extra of [{ kind: 'Call' }, { status: 'Completed' }, { status: 'Cancelled' }]) {
-      await expect(session.createActivity(id, { ...draft, ...extra } as typeof draft, signal)).rejects.toThrow();
+      await expect(session.createActivity({ type: 'customer', id }, { ...draft, ...extra } as typeof draft, signal)).rejects.toThrow();
     }
     expect(fetchPage).not.toHaveBeenCalled();
     const dirty = { ...draft, customerId: 'other', contactId: id, tenantId: id, customFields: { x: 1 },
       createdAt: 'now', completedAt: 'now', startsAt: 'now', version: 1 };
     fetchPage.mockResolvedValueOnce(new Response(null, { status: 201 }));
-    await session.createActivity(id, dirty, signal);
+    await session.createActivity({ type: 'customer', id }, dirty, signal);
     expect(fetchPage).toHaveBeenCalledWith('http://127.0.0.1:4200/api/activities', expect.objectContaining({
       method: 'POST', redirect: 'error', mode: 'same-origin', signal,
     }));

@@ -61,6 +61,8 @@ export function validUtcDay(day: string): boolean {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
 }
 
+export type ActivityScope = { type: 'global' } | { type: 'customer'; id: string } | { type: 'contact'; id: string };
+
 export interface QuickActivity {
   subject: string;
   kind: 'Note' | 'Task';
@@ -217,32 +219,38 @@ export class Session {
     });
   }
 
-  async createActivity(customerId: string, input: QuickActivity, signal: AbortSignal) {
-    validateRecordId(customerId);
-    return this.postActivity(input, signal, customerId);
-  }
-
-  async createStandaloneActivity(input: QuickActivity, signal: AbortSignal) {
-    const response = await this.postActivity(input, signal);
-    if (response?.status === 201) {
-      const record = await response.json();
-      validateRecordId(record.id);
-      if (record.customerId !== null || record.contactId !== null ||
-          record.kind !== input.kind || record.status !== input.status) {
-        throw new Error('Unexpected standalone activity');
-      }
-    }
-    return response;
-  }
-
-  private postActivity(input: QuickActivity, signal: AbortSignal, customerId?: string) {
+  async createActivity(scope: ActivityScope, input: QuickActivity, signal: AbortSignal) {
     const { subject, kind, status, description, dueAt } = input;
     if (!['Note', 'Task'].includes(kind) || !['Planned', 'InProgress'].includes(status)) {
       throw new Error('Invalid initial activity');
     }
-    return this.request('/api/activities', signal, {
-      method: 'POST', body: JSON.stringify({ customerId, subject, kind, status, description, dueAt }),
+    let customerId, contactId;
+    switch (scope.type) {
+      case 'customer':
+        validateRecordId(scope.id);
+        customerId = scope.id;
+        break;
+      case 'contact':
+        validateRecordId(scope.id);
+        contactId = scope.id;
+        break;
+      case 'global':
+        break;
+      default:
+        throw new Error('Invalid activity scope');
+    }
+    const response = await this.request('/api/activities', signal, {
+      method: 'POST', body: JSON.stringify({ customerId, contactId, subject, kind, status, description, dueAt }),
     });
+    if (response?.status === 201 && scope.type !== 'customer') {
+      const record = await response.json();
+      validateRecordId(record.id);
+      if (record.customerId !== null || record.contactId !== (contactId ?? null) ||
+          record.kind !== kind || record.status !== status) {
+        throw new Error('Unexpected activity');
+      }
+    }
+    return response;
   }
 
   private async request(path: string, signal: AbortSignal, write?: { method: 'POST' | 'PUT'; body: string }) {

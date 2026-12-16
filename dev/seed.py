@@ -83,12 +83,14 @@ elif sys.argv[2] == 'required-activity-field':
         configuration=dict(label='Reason', required=True)))
 elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'contacts-creator', 'contacts-editor',
                      'activities-reader', 'activities-completer', 'activities-only', 'activities-writer', 'activities-without-customer',
-                     'writer-fixture', 'field-reader-fixture', 'contact-activities-reader'):
+                     'writer-fixture', 'field-reader-fixture', 'contact-activities-reader', 'contact-activity-creator'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
     if sys.argv[2] in ('activities-completer', 'activities-only', 'activities-without-customer', 'contacts-only', 'contacts-creator', 'contacts-editor'):
         permissions.remove('customers.read')
+    if sys.argv[2] == 'contact-activity-creator':
+        permissions = ['contacts.read', 'activities.create']
     if sys.argv[2] == 'contact-activities-reader':
         permissions = ['contacts.read', 'activities.read']
     if sys.argv[2] == 'activities-completer':

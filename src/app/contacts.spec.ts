@@ -147,7 +147,7 @@ describe('Contacts directory', () => {
       request.mockResolvedValueOnce(activities(row)).mockResolvedValueOnce(new Response(null, { status: 403 }));
       click('Aktywności kontaktu');
       await visible(row.subject);
-      expect(root.querySelector('li button, app-activity-edit, app-activity-form')).toBeNull();
+      expect(root.querySelector('li button, app-activity-edit, app-activity-form form')).toBeNull();
       expect(root.textContent).not.toMatch(/hidden|Edytuj/);
       click('Odśwież');
       await visible('Brak uprawnień do odczytu aktywności');
@@ -158,6 +158,93 @@ describe('Contacts directory', () => {
       click('Wróć do kontaktu');
       await visible('Edytuj kontakt');
       expect(root.querySelector('app-activity-list')).toBeNull();
+    });
+
+    const draft = { contactId: contact.id, subject: 'Follow up', kind: 'Note', status: 'Planned',
+      description: null, dueAt: null };
+    const created = (link = contact.id) => Response.json({ ...draft, id: linkedId, customerId: null, contactId: link },
+      { status: 201 });
+
+    async function beginActivity() {
+      await openDetail();
+      request.mockResolvedValueOnce(empty());
+      click('Aktywności kontaktu');
+      await visible('Brak aktywności');
+      click('Dodaj aktywność');
+      await visible('Zapisz aktywność');
+      const subject = root.querySelector<HTMLInputElement>('app-activity-form input')!;
+      subject.value = ' Follow up ';
+      subject.dispatchEvent(new Event('input'));
+      return subject;
+    }
+
+    it('projects the contact scope and rejects missing IDs before posting', async () => {
+      const session = TestBed.inject(Session);
+      const signal = new AbortController().signal;
+      const dirty = { ...draft, kind: 'Task' as const, status: 'Planned' as const,
+        customerId: linkedId, contactId: linkedId, customFields: { marker: 'x' } };
+      await expect(session.createActivity({ type: 'contact', id: '' }, dirty, signal)).rejects.toThrow();
+      request.mockResolvedValueOnce(new Response(null, { status: 403 }));
+      await session.createActivity({ type: 'contact', id: contact.id }, dirty, signal);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(request.mock.calls[0][1].body)).toEqual({ ...draft, kind: 'Task' });
+    });
+
+    it('retains the note on validation and uncertain delivery, then drops it when leaving the scope', async () => {
+      const subject = await beginActivity();
+      request.mockResolvedValueOnce(Response.json({ errors: { ContactId: ['invalid'] } }, { status: 400 }))
+        .mockResolvedValueOnce(created(linkedId));
+      click('Zapisz aktywność');
+      await visible('wybrany kontakt');
+      click('Zapisz aktywność');
+      await visible('Nie udało się potwierdzić zapisu');
+      expect(subject.value).toBe(' Follow up ');
+      expect(request).toHaveBeenCalledTimes(5);
+      click('Wróć do kontaktu');
+      await visible('Edytuj kontakt');
+      request.mockResolvedValueOnce(empty());
+      click('Aktywności kontaktu');
+      await visible('Brak aktywności');
+      click('Dodaj aktywność');
+      await visible('Zapisz aktywność');
+      expect(root.querySelector<HTMLInputElement>('app-activity-form input')?.value).toBe('');
+    });
+
+    it('preserves active filters on a single write and separates a denied read from success', async () => {
+      await beginActivity();
+      const kind = root.querySelector<HTMLSelectElement>('app-activity-list select')!;
+      request.mockResolvedValueOnce(activities(row)).mockResolvedValueOnce(created())
+        .mockResolvedValueOnce(new Response(null, { status: 403 }));
+      kind.value = 'Task';
+      kind.dispatchEvent(new Event('change'));
+      await visible(row.subject);
+      click('Zapisz aktywność');
+      click('Zapisz aktywność');
+      await visible('Brak uprawnień do odczytu aktywności');
+      expect(root.textContent).toContain('Zapisano aktywność');
+      expect(root.textContent).toContain('filtry ukrywają');
+      expect(root.querySelector('app-activity-form form')).toBeNull();
+      expect(request).toHaveBeenCalledTimes(6);
+      expect(JSON.parse(request.mock.calls[4][1].body)).toEqual(draft);
+      expect(request.mock.calls[5][0]).toContain('?contactId=' + contact.id + '&page=1&pageSize=20&kind=Task');
+    });
+
+    it('aborts a pending contact write and discards late success on tenant change', async () => {
+      await beginActivity();
+      let finish!: (value: Response) => void;
+      request.mockReturnValueOnce(new Promise<Response>(done => { finish = done; })).mockResolvedValueOnce(empty());
+      click('Zapisz aktywność');
+      await visible('Zapisywanie');
+      expect([...root.querySelectorAll('button')].filter(button => button.textContent.trim().startsWith('Wróć'))
+        .map(button => button.disabled)).toEqual([true, true]);
+      client.tokenParsed.tenant_id = 'second';
+      client.onAuthRefreshSuccess();
+      await visible('W tej firmie nie ma jeszcze kontaktów');
+      expect(request.mock.calls[3][1].signal.aborted).toBe(true);
+      finish(created());
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(root.textContent).not.toContain('Zapisano aktywność');
+      expect(request).toHaveBeenCalledTimes(5);
     });
 
     it.each(['back', 'tenant', '401'])('clears contact activities on %s', async reason => {

@@ -1,10 +1,8 @@
 import { Component, DestroyRef, inject, input, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
-import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, taskAction, TaskAction, Session, validRecordId, validUtcDay } from './session';
+import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityScope, ActivityStatus, taskAction, TaskAction, Session, validRecordId, validUtcDay } from './session';
 import { ActivityEdit } from './activity-edit';
-
-type ActivityScope = { type: 'global' } | { type: 'customer'; id: string } | { type: 'contact'; id: string };
 
 interface ActivityDetail extends ActivityRow {
   description: string | null;

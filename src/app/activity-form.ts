@@ -1,7 +1,7 @@
 import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
 import { FormBuilder, ReactiveFormsModule } from '@angular/forms';
 import { AvButton } from 'avero-ui/button';
-import { ActivityFilters, QuickActivity, Session } from './session';
+import { ActivityFilters, ActivityScope, QuickActivity, Session } from './session';
 
 // datetime-local has no offset. Reject normalized dates, including skipped DST minutes.
 export function utcDeadline(value: string): string | null {
@@ -21,6 +21,7 @@ async function validationError(response: Response) {
   if (fields.some(key => key.startsWith('customfields'))) {
     return 'Firma wymaga pól dodatkowych, których ten formularz nie obsługuje. Skontaktuj się z administratorem.';
   }
+  if (fields.includes('contactid')) return 'Sprawdź, czy wybrany kontakt jest nadal dostępny.';
   if (fields.includes('customerid')) return 'Sprawdź, czy wybrany klient jest nadal dostępny.';
   if (fields.includes('subject')) return 'Podaj temat do 200 znaków.';
   if (fields.includes('description')) return 'Skróć opis do 4000 znaków.';
@@ -38,7 +39,7 @@ async function validationError(response: Response) {
     </button>
     @if (open()) {
       <form [formGroup]="form" (ngSubmit)="save(deadline)" aria-label="Nowa aktywność">
-        @if (customer() === null) { <p>Aktywność zostanie zapisana bez klienta i kontaktu.</p> }
+        @if (scope().type === 'global') { <p>Aktywność zostanie zapisana bez klienta i kontaktu.</p> }
         <fieldset [disabled]="saving()">
           <label>Typ aktywności
             <select formControlName="kind">
@@ -87,7 +88,7 @@ async function validationError(response: Response) {
   `,
 })
 export class ActivityForm {
-  readonly customer = input.required<{ id: string } | null>();
+  readonly scope = input.required<ActivityScope>();
   readonly filters = input.required<ActivityFilters>();
   readonly created = output<void>();
   readonly saving = signal(false);
@@ -97,6 +98,7 @@ export class ActivityForm {
   protected readonly zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   private readonly session = inject(Session);
   private readonly controller = new AbortController();
+  private readonly revision = this.session.identityRevision();
   protected readonly form = inject(FormBuilder).nonNullable.group({
     subject: '', description: '', due: '',
     kind: 'Note' as QuickActivity['kind'],
@@ -115,7 +117,8 @@ export class ActivityForm {
   }
 
   protected async save(deadline: HTMLInputElement) {
-    if (this.saving() || !this.open()) return;
+    if (this.saving() || !this.open() || this.controller.signal.aborted ||
+        this.session.identityRevision() !== this.revision || this.session.state() !== 'authenticated') return;
     const { subject, description, due, kind, status } = this.form.getRawValue();
     if (!subject.trim() || subject.length > 200) return this.error.set('Podaj temat do 200 znaków.');
     if (description.length > 4000) return this.error.set('Skróć opis do 4000 znaków.');
@@ -129,17 +132,18 @@ export class ActivityForm {
     this.error.set('');
     this.saving.set(true);
     try {
-      const customer = this.customer();
+      const scope = this.scope();
       const input = { subject: subject.trim(), description: description.trim() || null, dueAt, kind, status };
-      const response = customer === null
-        ? await this.session.createStandaloneActivity(input, this.controller.signal)
-        : await this.session.createActivity(customer.id, input, this.controller.signal);
-      if (!response || this.controller.signal.aborted) return;
+      const response = await this.session.createActivity(scope, input, this.controller.signal);
+      if (!response || this.controller.signal.aborted || this.session.identityRevision() !== this.revision) return;
       if (response.status === 400) this.error.set(await validationError(response));
       else if (response.status === 403) {
-        this.error.set(customer === null
-          ? 'Brak uprawnień do dodania aktywności lub zapisu wymaganych pól.'
-          : 'Brak uprawnień do dodania aktywności, powiązania klienta lub zapisu wymaganych pól.');
+        const message = {
+          global: 'Brak uprawnień do dodania aktywności lub zapisu wymaganych pól.',
+          customer: 'Brak uprawnień do dodania aktywności, powiązania klienta lub zapisu wymaganych pól.',
+          contact: 'Brak uprawnień do dodania aktywności, powiązania kontaktu lub zapisu wymaganych pól.',
+        };
+        this.error.set(message[scope.type]);
       } else if (response.status === 201) {
         this.toggle();
         this.saved.set({ kind, status, dueAt });
