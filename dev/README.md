@@ -69,9 +69,13 @@ Try changing just the first name. Reopen the contact and check the email, phone 
 
 On 409, the draft stays locked until **Wczytaj aktualną wersję** succeeds or the user cancels. Compare the draft before replacing it. Save again explicitly. The smoke checks a concurrent update, stored link and custom values, a denied Reader update and return to the original list page.
 
+## Activities directory
+
+Choose **Aktywności** in the signed-in menu. The directory is read-only. The disposable `activities-only` fixture grants only `activities.read`. The smoke checks both pages, including a contact-only note, UTC deadlines, filter changes from page two, empty results and a 403 after revocation. No related records are fetched. Linked IDs, related names and custom fields are omitted from the display.
+
 ## Quick activity acceptance
 
-From **Aktywności** choose **Dodaj aktywność**. The smoke checks two independent 403 responses on the disposable Reader. The form submits without `activities.create`, then a direct POST with the same body and session omits only the `customers.read` grant. With both permissions, two clicks produce one POST and one new task. Check 201 and Location, success under a Call filter, refresh and the unfiltered count. A required activity field added last forces 400 and leaves the note draft intact.
+From **Aktywności** on a customer row choose **Dodaj aktywność**. The smoke checks two independent 403 responses on the disposable Reader. The form submits without `activities.create`, then a direct POST with the same body and session omits only the `customers.read` grant. With both permissions, two clicks produce one POST and one new task. Check 201 and Location, success under a Call filter, refresh and the unfiltered count. A required activity field added last forces 400 and leaves the note draft intact.
 
 The [API input](https://github.com/szydlaczek/OpenNexusApi/blob/6ad74757b20ed4bf6080066c303783de92ec9825/api/src/Modules/Activities/Contracts/ActivityContracts.cs) uses a nonblank string `subject` (200), nullable string `description` (4000), string `kind` (Note or Task here), initial string `status` (Planned or InProgress), and a nullable Guid `customerId` required by this screen. Optional `dueAt`, `startsAt` and `endsAt` are DateTimeOffset values normalized to UTC. An end requires a start and cannot precede it. Quick create sends only the due time or null. Past dates are valid. In Europe/Warsaw the smoke rejects a skipped spring minute and verifies summer conversion. Repeated local times use the earlier instant. No contact, custom fields or server-managed properties are submitted. The form blocks concurrent submits. After an uncertain result, check the list before manually trying again because POST has no documented idempotency guarantee.
 

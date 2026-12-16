@@ -52,15 +52,16 @@ export interface QuickActivity {
   dueAt: string | null;
 }
 
-export type ActivityPage = Page<{
+interface ActivityRow {
   id: string;
-  customerId: string | null;
-  contactId: string | null;
   subject: string;
   kind: ActivityKind;
   status: ActivityStatus;
   dueAt: string | null;
-}>;
+}
+
+export type ActivityListPage = Page<ActivityRow>;
+export type ActivityPage = Page<ActivityRow & { customerId: string | null; contactId: string | null }>;
 
 export interface ContactInput {
   firstName: string;
@@ -233,6 +234,17 @@ export class Session {
 
   async contacts(customerId: string, page: number, signal: AbortSignal) {
     return this.customerList<ContactPage>('/api/contacts', customerId, page, signal);
+  }
+
+  async allActivities(page: number, kind: string, status: string, signal: AbortSignal) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
+    const params = new URLSearchParams({ page: String(page), pageSize: '20' });
+    if (kind) params.set('kind', kind);
+    if (status) params.set('status', status);
+    const result = await this.list<ActivityPage>('/api/activities', params, page, signal);
+    if (!result || result === 'denied') return result;
+    const items = result.items.map(({ id, subject, kind, status, dueAt }) => ({ id, subject, kind, status, dueAt }));
+    return { items, page, pageSize: result.pageSize, totalCount: result.totalCount };
   }
 
   async activities(customerId: string, page: number, kind: string, status: string, signal: AbortSignal) {

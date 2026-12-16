@@ -64,9 +64,13 @@ Open **Kontakty** at `/contacts` after sign-in. Page through linked and standalo
 
 Reuse the contact form in **Kontakty** to create a contact without sending `customerId`. Verify denial, draft retention and one successful POST with only `contacts.create` and `contacts.read` in the [browser smoke](dev/README.md#contact-creation). Reload page one on success.
 
-### WEB-15 — Edit standalone contact details (In review)
+### WEB-15 — Edit standalone contact details (Done, [PR #20](https://github.com/szydlaczek/OpenNexusWeb/pull/20))
 
 From **Kontakty**, allow basic edits only when the list, detail and fresh pre-edit read all report an explicit null customer ID. Keep linked contacts read-only in the directory. Reuse the operation check and versioned basic update from WEB-12. Verify the [standalone edit](dev/README.md#contact-editing) with only `contacts.read` and `contacts.update`, including revocation and return to the original page.
+
+### WEB-16 — Read-only activities directory (In review)
+
+Open **Aktywności** from the signed-in menu. Use [GET /api/activities](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d750b7b10c711236ed8f8c0142da/api/src/Modules/Activities/Features/ActivityEndpoints.cs) with only paging, kind and status. Share the customer list controls and UTC deadlines. Verify isolated read access with only `activities.read`, no related lookups, and revocation in the [browser smoke](dev/README.md#activities-directory).
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 

@@ -344,19 +344,65 @@ async function check(browser, scenario) {
       ]);
       assert.equal(response.request().method(), 'GET');
       assert.deepEqual(Object.fromEntries(new URL(response.url()).searchParams),
-        { customerId: customer.id, page: String(number), pageSize: '20', ...filters });
+        { ...(customer ? { customerId: customer.id } : {}), page: String(number), pageSize: '20', ...filters });
       assert.equal(response.status(), 200);
       const result = await response.json();
       assert.equal(result.totalCount, total);
-      assert.ok(result.items.every(item => item.customerId === customer.id && !item.contactId));
+      if (customer) assert.ok(result.items.every(item => item.customerId === customer.id && !item.contactId));
       assert.deepEqual(result.items.map(item => item.subject), subjects);
-      await visible('Liczba aktywności: ' + total + ' · Strona ' + number);
+      await visible(total ? 'Liczba aktywności: ' + total + ' · Strona ' + number : 'Brak aktywności');
+      if (!customer) {
+        const text = await page.locator('main').innerText();
+        for (const item of result.items) {
+          for (const id of [item.customerId, item.contactId]) if (id) assert.ok(!text.includes(id));
+        }
+        assert.doesNotMatch(text, /Demo Web|Second Web|Anna Test|Foreign task/);
+      }
       assert.deepEqual(await page.locator('li strong').allTextContents(), subjects);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     const first = Array.from({ length: 20 }, (_, i) => 'Task ' + String(i + 1).padStart(2, '0'));
     const tasks = { kind: 'Task' };
     const select = (name, value) => page.getByRole('combobox', { name }).selectOption(value);
+    grant('activities-only');
+    const profile = await page.request.get('http://127.0.0.1:5080/api/me', {
+      headers: { Authorization: await list.request().headerValue('authorization') }, maxRedirects: 0,
+    });
+    assert.equal(profile.status(), 200);
+    assert.deepEqual((await profile.json()).permissions, ['activities.read']);
+    const unexpected = [];
+    const checkActivityRequest = r => {
+      const path = new URL(r.url()).pathname;
+      if (path.startsWith('/api/') && (path !== '/api/activities' || r.method() !== 'GET')) unexpected.push(path);
+    };
+    page.on('request', checkActivityRequest);
+    await activities(() => page.getByRole('link', { name: 'Aktywności', exact: true }).click(), null, 1, {}, 24, first);
+    assert.equal(page.url(), base + '/activities');
+    await visible('10:30 UTC');
+    assert.equal(await page.getByRole('button', { name: 'Dodaj aktywność' }).count(), 0);
+    await activities(() => click('Następna'), null, 2, {}, 24, ['Task 21', 'Direct note', 'Contact only', 'Second call']);
+    await activities(() => select('Rodzaj', 'Task'), null, 1, tasks, 21, first);
+    await activities(() => click('Następna'), null, 2, tasks, 21, ['Task 21']);
+    await activities(() => select('Status', 'InProgress'), null, 1,
+      { ...tasks, status: 'InProgress' }, 1, ['Task 21']);
+    await activities(() => select('Rodzaj', 'Meeting'), null, 1,
+      { kind: 'Meeting', status: 'InProgress' }, 0, []);
+    await activities(() => select('Rodzaj', 'Note'), null, 1,
+      { kind: 'Note', status: 'InProgress' }, 1, ['Direct note']);
+    grant('deny');
+    const [revoked] = await Promise.all([
+      page.waitForResponse(r => r.url().startsWith(endpoint + '?')), click('Odśwież'),
+    ]);
+    assert.equal(revoked.status(), 403);
+    await visible('Brak uprawnień do odczytu aktywności');
+    assert.equal(await page.locator('li').count(), 0);
+    page.off('request', checkActivityRequest);
+    assert.deepEqual(unexpected, []);
+    console.log('Activities-only directory, tenant isolation, no linked requests, UTC, filters, empty and revoked 403 passed');
+    grant('activities-reader');
+    await Promise.all([customers(200), page.getByRole('link', { name: 'Klienci', exact: true }).click()]);
+    await visible('Demo Web');
+
     await activities(() => click('Aktywności klienta Demo Web'), demo, 1, {}, 22, first);
     await visible('10:30 UTC');
     await activities(() => click('Następna'), demo, 2, {}, 22, ['Task 21', 'Direct note']);
