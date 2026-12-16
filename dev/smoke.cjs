@@ -177,13 +177,14 @@ async function checkOpportunityCreation(page, click, visible) {
   const stage = pipeline.stages.find(item => item.name === 'Agreement');
   assert.ok(pipeline.isActive && stage.isActive);
   const scoped = endpoint + '?page=1&pageSize=20&pipelineId=' + pipeline.id;
-  const title = page.getByLabel('Tytuł', { exact: true });
+  const form = page.locator('app-opportunity-form form');
+  const title = form.getByRole('textbox', { name: 'Tytuł', exact: true });
   async function fill(value) {
     await click('Dodaj szansę: Local 01');
-    await page.getByLabel('Etap').selectOption({ label: stage.name });
+    await form.getByRole('combobox', { name: 'Etap', exact: true }).selectOption({ label: stage.name });
     await title.fill(value);
-    await page.getByLabel('Kwota').fill('1450,05');
-    await page.getByLabel('Waluta').selectOption('EUR');
+    await form.getByRole('textbox', { name: 'Kwota', exact: true }).fill('1450,05');
+    await form.getByRole('combobox', { name: 'Waluta', exact: true }).selectOption('EUR');
   }
   const post = () => page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'POST');
   await fill('Local offer');
