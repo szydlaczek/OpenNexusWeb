@@ -104,9 +104,13 @@ Use `POST /api/activities/search` for a submitted term, including on refresh and
 
 Edit subject, description and due time through the granted versioned basic-details operation. Preserve untouched timestamps and require explicit reload after conflicts. Verify [editing and return](dev/README.md#activity-details) without customer access.
 
-### WEB-25 — Read contact activities from the directory (In review)
+### WEB-25 — Read contact activities from the directory (Done, [PR #30](https://github.com/szydlaczek/OpenNexusWeb/pull/30))
 
 Open [contact activities](dev/README.md#contact-activities) on demand after a successful contact read. Keep every page and filter scoped to `contactId`. Verify independent activity access without customer lookups and return to the same contacts page.
+
+### WEB-26 — Create a note or task for a contact (In review)
+
+Reuse the quick form in [contact activities](dev/README.md#contact-activities). Send only the selected contact link. Keep the draft on rejection and distinguish successful creation from denied list access.
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 

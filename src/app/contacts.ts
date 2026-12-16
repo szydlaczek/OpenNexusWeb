@@ -1,5 +1,6 @@
 import { Component, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
+import { ActivityForm } from './activity-form';
 import { ActivityList } from './activity-list';
 import { ContactForm } from './contact-form';
 import { ContactList, ContactListState } from './contact-list';
@@ -8,7 +9,7 @@ import { Session } from './session';
 
 @Component({
   selector: 'app-contacts',
-  imports: [ActivityList, AvButton, ContactForm, ContactList, RecordDetail],
+  imports: [ActivityForm, ActivityList, AvButton, ContactForm, ContactList, RecordDetail],
   styleUrl: './customers.scss',
   template: `
     <h1>Kontakty</h1>
@@ -23,9 +24,11 @@ import { Session } from './session';
             @if (updated()) { <p role="status">Zapisano zmiany kontaktu.</p> }
             @if (detail.ready() && !edit()?.open()) {
               @if (showActivities()) {
-                <button avButton variant="secondary" (click)="showActivities.set(false)">Wróć do kontaktu</button>
+                <button avButton variant="secondary" [disabled]="activity.saving()" (click)="showActivities.set(false)">Wróć do kontaktu</button>
                 <h2>Aktywności kontaktu</h2>
-                <app-activity-list [scope]="{ type: 'contact', id: contact.id }" />
+                <app-activity-form #activity [scope]="{ type: 'contact', id: contact.id }"
+                  [filters]="list.filters()" (created)="list.load(1)" />
+                <app-activity-list #list [scope]="{ type: 'contact', id: contact.id }" />
               } @else {
                 <button avButton variant="secondary" (click)="showActivities.set(true)">Aktywności kontaktu</button>
               }
@@ -34,7 +37,7 @@ import { Session } from './session';
               <app-contact-form #edit [customerId]="null" [editId]="contact.id"
                 (editing)="updated.set(false)" (updated)="updated.set(true); detail.reload()" />
             }
-            <button avButton variant="secondary" [disabled]="edit()?.saving()" (click)="load()">Wróć do kontaktów</button>
+            <button avButton variant="secondary" [disabled]="edit()?.saving() || activityForm()?.saving()" (click)="load()">Wróć do kontaktów</button>
           } @else {
             <app-contact-list [page]="page()" [openingDisabled]="editor.saving()" emptyText="W tej firmie nie ma jeszcze kontaktów."
               (opened)="open($event)" (requested)="load($event)" />
@@ -51,6 +54,7 @@ import { Session } from './session';
 })
 export class Contacts {
   protected readonly session = inject(Session);
+  protected readonly activityForm = viewChild(ActivityForm);
   protected readonly edit = viewChild<ContactForm>('edit');
   protected readonly showActivities = signal(false);
   protected readonly updated = signal(false);

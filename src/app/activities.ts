@@ -15,7 +15,7 @@ import { Session } from './session';
         <button avButton variant="secondary" (click)="session.logout()">Wyloguj się</button>
         @for (revision of [session.identityRevision()]; track revision) {
           <app-activity-form #editor [hidden]="!!list.detail()" [attr.inert]="list.pending() ? '' : null"
-            [customer]="null" [filters]="list.filters()" (created)="list.load(1)" />
+            [scope]="{ type: 'global' }" [filters]="list.filters()" (created)="list.load(1)" />
           <app-activity-list #list [creating]="editor.saving()" [scope]="{ type: 'global' }" />
         }
       } @else if (session.state() === 'unconfigured') {

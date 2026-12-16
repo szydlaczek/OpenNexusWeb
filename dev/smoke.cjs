@@ -784,6 +784,65 @@ async function check(browser, scenario) {
     page.off('request', checkActivityRequest);
     assert.deepEqual(unexpected, []);
     console.log('Activities-only directory, tenant isolation, no linked requests, UTC, filters, empty and revoked 403 passed');
+
+    grant('contact-activities-reader');
+    const contactWrites = [];
+    const customerReads = [];
+    const trackContactActivity = r => {
+      if (r.url() === endpoint && r.method() === 'POST') contactWrites.push(r.postDataJSON());
+      if (r.url().startsWith(base + '/api/customers')) customerReads.push(r.method());
+    };
+    page.on('request', trackContactActivity);
+    await page.getByRole('link', { name: 'Kontakty', exact: true }).click();
+    const [contactRead] = await Promise.all([
+      page.waitForResponse(r => r.url().startsWith(base + '/api/contacts/')), click('Otwórz kontakt Jan Drugi'),
+    ]);
+    assert.equal(contactRead.status(), 200);
+    const jan = await contactRead.json();
+    assert.equal(jan.customerId, second.id);
+    const contactListUrl = endpoint + '?contactId=' + jan.id + '&page=1&pageSize=20';
+    const [initial] = await Promise.all([page.waitForResponse(contactListUrl), click('Aktywności kontaktu')]);
+    assert.equal((await initial.json()).totalCount, 0);
+    const linkedNote = { subject: 'Contact note', description: null, kind: 'Note', status: 'Planned',
+      dueAt: null, contactId: jan.id };
+    await click('Dodaj aktywność');
+    await note.fill(linkedNote.subject);
+    const [forbidden] = await Promise.all([notePost(), submit.click()]);
+    assert.equal(forbidden.status(), 403);
+    await visible('Brak uprawnień do dodania aktywności');
+    assert.equal(await note.inputValue(), linkedNote.subject);
+    assert.deepEqual(contactWrites, [linkedNote]);
+
+    grant('contact-activity-creator');
+    const creator = await page.request.get('http://127.0.0.1:5080/api/me', local);
+    assert.deepEqual((await creator.json()).permissions.sort(), ['activities.create', 'contacts.read']);
+    const [posted, deniedList] = await Promise.all([
+      notePost(), page.waitForResponse(contactListUrl), submit.evaluate(button => { button.click(); button.click(); }),
+    ]);
+    assert.equal(posted.status(), 201);
+    const linked = await posted.json();
+    assert.equal(linked.contactId, jan.id);
+    assert.equal(linked.customerId, null);
+    assert.equal(deniedList.status(), 403);
+    await visible('Brak uprawnień do odczytu aktywności');
+    await visible('Zapisano aktywność');
+    await visible('Kontakt — Jan Drugi');
+    assert.equal(await submit.count(), 0);
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    grant('contact-activities-reader');
+    await click('Wróć do kontaktu');
+    const [readback] = await Promise.all([page.waitForResponse(contactListUrl), click('Aktywności kontaktu')]);
+    const storedNote = await readback.json();
+    assert.equal(storedNote.totalCount, 1);
+    assert.equal(storedNote.items[0].id, linked.id);
+    assert.equal(storedNote.items[0].contactId, jan.id);
+    assert.equal(storedNote.items[0].customerId, null);
+    await visible(linkedNote.subject);
+    page.off('request', trackContactActivity);
+    assert.deepEqual(customerReads, []);
+    assert.deepEqual(contactWrites, [linkedNote, linkedNote]);
+    console.log('Contact activity: refused draft, single linked 201, denied list, independent readback without customers passed');
+
     grant('activities-reader');
     await Promise.all([customers(200), page.getByRole('link', { name: 'Klienci', exact: true }).click()]);
     await visible('Demo Web');
@@ -1177,7 +1236,7 @@ async function check(browser, scenario) {
           assert.ok(result.items.every(item => item.contactId === row.id && item.customerId === null));
           await visible('Liczba aktywności: ' + total + ' · Strona ' + number);
           assert.deepEqual(await page.locator('li strong').allTextContents(), subjects);
-          assert.equal(await page.locator('main li button, main form, app-activity-edit, app-activity-form').count(), 0);
+          assert.equal(await page.locator('main li button, main form, app-activity-edit').count(), 0);
           const text = await page.locator('main').innerText();
           for (const hidden of [row.id, row.customerId, 'Demo Web', 'Contact only', 'Foreign task', 'Direct note']) {
             assert.ok(!text.includes(hidden));

@@ -501,11 +501,11 @@ describe('Activities directory', () => {
     const session = TestBed.inject(Session);
     const signal = new AbortController().signal;
     for (const invalid of [{ kind: 'Call' }, { kind: 'Meeting' }, { status: 'Completed' }]) {
-      await expect(session.createStandaloneActivity({ ...input, ...invalid } as typeof input, signal)).rejects.toThrow();
+      await expect(session.createActivity({ type: 'global' }, { ...input, ...invalid } as typeof input, signal)).rejects.toThrow();
     }
     const extra = { ...input, customerId: id, contactId: id, tenantId: id, customFields: { x: 1 } };
     request.mockResolvedValueOnce(created());
-    await session.createStandaloneActivity(extra, signal);
+    await session.createActivity({ type: 'global' }, extra, signal);
     expect(request).toHaveBeenCalledTimes(1);
     expect(JSON.parse(request.mock.calls[0][1].body)).toEqual(input);
   });

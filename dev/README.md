@@ -71,9 +71,11 @@ On 409, the draft stays locked until **Wczytaj aktualną wersję** succeeds or t
 
 ## Contact activities
 
-In **Kontakty**, open a contact and choose **Aktywności kontaktu**. The button appears after the contact detail read succeeds. Only then can the user request [activities linked directly to that contact](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Activities/Features/ActivityRequests.cs#L157). The list is read-only. **Wróć do kontaktu** closes it and **Wróć do kontaktów** returns to the same directory page.
+In **Kontakty**, open a contact and choose **Aktywności kontaktu**. The button appears after the contact detail read succeeds. Only then can the user request [activities linked directly to that contact](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Activities/Features/ActivityRequests.cs#L157). Existing rows are read-only. **Wróć do kontaktu** closes it and **Wróć do kontaktów** returns to the same directory page.
 
-The disposable Chrome smoke uses only `contacts.read` and `activities.read`. It checks two pages, kind and status filters and exclusion of unrelated records. Revoking only `activities.read` clears the rows and leaves the contact visible.
+Choose **Dodaj aktywność** to create a note or task for the displayed contact. The form sends only the contact link, even if the contact belongs to a customer. With `contacts.read` and `activities.create`, saving can succeed without `activities.read`. If **Zapisano aktywność** appears with a list access warning, the record was saved. Do not submit it again.
+
+The disposable Chrome smoke checks a denied write, a single successful POST on double click and readback after restoring list access. Its separate list scenario uses only `contacts.read` and `activities.read`. It checks two pages, kind and status filters and exclusion of unrelated records. Revoking only `activities.read` clears the rows and leaves the contact visible.
 
 ## Activities directory
 
