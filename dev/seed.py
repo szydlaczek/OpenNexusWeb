@@ -150,6 +150,7 @@ elif sys.argv[2] == 'isolation-fixture':
     api('tenants', dict(id=other, name='Isolation fixture'))
     foreign = str(uuid.uuid4())
     foreign_activity = str(uuid.uuid4())
+    foreign_opportunity = str(uuid.uuid4())
     project = 'web02-' + state.suffix[1:].lower()
     subprocess.run(['docker', 'exec', '-i', project + '-postgres-1', 'psql', '-v', 'ON_ERROR_STOP=1',
                     '-U', 'postgres', '-d', 'web'], check=True, text=True, input=f"""
@@ -172,13 +173,16 @@ elif sys.argv[2] == 'isolation-fixture':
             SELECT gen_random_uuid(),"Id",'Initial',1,50,true,now(),now(),"TenantId" FROM pipelines
             RETURNING "TenantId","PipelineId","Id"
         )
-        INSERT INTO sales.opportunities ("Id","Title","PipelineId","StageId","Amount","Currency","Probability",
+        INSERT INTO sales.opportunities ("Id","Title","Description","PipelineId","StageId","Amount","Currency","Probability",
             "Status","ExpectedCloseOn","Version","CustomFields","CreatedAt","UpdatedAt","TenantId")
-        SELECT gen_random_uuid(), CASE WHEN "TenantId" = '{other}' THEN 'Foreign deal' ELSE 'Demo deal ' || n END,
+        SELECT CASE WHEN "TenantId" = '{other}' THEN '{foreign_opportunity}'::uuid ELSE gen_random_uuid() END,
+            CASE WHEN "TenantId" = '{other}' THEN 'Foreign deal' ELSE 'Demo deal ' || n END,
+            CASE WHEN n = 21 THEN 'Demo <b>text</b>' END,
             "PipelineId","Id",100,'PLN',50,'Open',date '2030-01-01' + n,1,'{{}}',now(),now(),"TenantId"
         FROM stages CROSS JOIN generate_series(1, 21) AS numbers(n)
         WHERE "TenantId" <> '{other}' OR n = 1;
     """)
+    (state / 'foreign-opportunity').write_text(foreign_opportunity)
     (state / 'foreign-activity').write_text(foreign_activity)
     (state / 'foreign-tenant').write_text(other)
     (state / 'foreign-customer').write_text(foreign)

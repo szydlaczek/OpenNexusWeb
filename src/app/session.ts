@@ -46,7 +46,16 @@ interface Page<T> {
   totalCount: number;
 }
 
-export type OpportunityPage = Page<{ title: string; status: 'Open' | 'Won' | 'Lost' }>;
+export type OpportunityRow = { id: string; title: string; status: 'Open' | 'Won' | 'Lost' };
+export type OpportunityPage = Page<OpportunityRow>;
+export type OpportunityDetail = OpportunityRow & { description: string | null; expectedCloseOn: string | null };
+
+function opportunityRow({ id, title, status }: OpportunityRow): OpportunityRow {
+  if (typeof title !== 'string' || !title.trim() || !['Open', 'Won', 'Lost'].includes(status)) {
+    throw new Error('Invalid opportunity');
+  }
+  return { id, title, status };
+}
 
 export type ActivityKind = 'Note' | 'Task' | 'Call' | 'Meeting';
 export type ActivityStatus = 'Planned' | 'InProgress' | 'Completed' | 'Cancelled';
@@ -288,13 +297,25 @@ export class Session {
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
     const result = await this.list<OpportunityPage>('/api/sales/opportunities', params, page, signal);
     if (!result || result === 'denied') return result;
-    const items = result.items.map(({ title, status }) => {
-      if (typeof title !== 'string' || !title.trim() || !['Open', 'Won', 'Lost'].includes(status)) {
-        throw new Error('Invalid opportunity');
-      }
-      return { title, status };
-    });
-    return { items, page, pageSize: result.pageSize, totalCount: result.totalCount };
+    return { items: result.items.map(opportunityRow), page, pageSize: result.pageSize, totalCount: result.totalCount };
+  }
+
+  async opportunity(id: string, signal: AbortSignal): Promise<OpportunityDetail | 'denied' | 'missing' | null> {
+    validateRecordId(id);
+    const response = await this.request('/api/sales/opportunities/' + id, signal);
+    if (!response) return null;
+    if (response.status === 403) return 'denied';
+    if (response.status === 404) return 'missing';
+    if (response.status !== 200) throw new Error('Opportunity request failed');
+    const data = await response.json();
+    if (signal.aborted || this.state() !== 'authenticated') return null;
+    if (data?.id !== id) return 'missing';
+    const { description = null, expectedCloseOn = null } = data;
+    if ((description !== null && typeof description !== 'string') ||
+        (expectedCloseOn !== null && (typeof expectedCloseOn !== 'string' || !validUtcDay(expectedCloseOn)))) {
+      throw new Error('Invalid opportunity details');
+    }
+    return { ...opportunityRow(data), description, expectedCloseOn };
   }
 
   async allContacts(page: number, signal: AbortSignal) {

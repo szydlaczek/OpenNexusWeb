@@ -112,9 +112,13 @@ Open [contact activities](dev/README.md#contact-activities) on demand after a su
 
 Reuse the quick form in [contact activities](dev/README.md#contact-activities). Send only the selected contact link. Keep the draft on rejection and distinguish successful creation from denied list access.
 
-### WEB-27 — Read sales opportunities (In review)
+### WEB-27 — Read sales opportunities (Done, [PR #32](https://github.com/szydlaczek/OpenNexusWeb/pull/32))
 
 Open **Szanse sprzedaży** from the authenticated menu. Show only the title and status from `GET /api/sales/opportunities` in pages of 20. Verify [isolation and revocation](dev/README.md#sales-opportunities) with only `sales.opportunities.read`.
+
+### WEB-28 — Read opportunity details (In review)
+
+Open a validated ID from the current page using `GET /api/sales/opportunities/{id}`. Show title, status, plain-text description and expected closing day. Reload the same page on return and check [isolation and revoked access](dev/README.md#sales-opportunities).
 
 Pipeline navigation remains a candidate for a later milestone. Deletion and a configurable custom fields UI remain out of scope.
 
