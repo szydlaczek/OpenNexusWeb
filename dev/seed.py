@@ -119,7 +119,8 @@ elif sys.argv[2] == 'activities-fixture':
         api('activities', dict(customerId=demo['id'], subject=f'Task {number:02}', kind='Task',
                                status='InProgress' if number == 21 else 'Planned',
                                dueAt=boundary.get(number, f'2030-01-{number:02}T12:30:00+02:00'), customFields={}))
-    api('activities', dict(customerId=demo['id'], subject='Direct note', kind='Note', status='InProgress'))
+    api('activities', dict(customerId=demo['id'], subject='Direct note', kind='Note', status='InProgress',
+                           description='Pierwszy wiersz\n<b>Drugi wiersz</b>'))
     api('activities', dict(contactId=contact['id'], subject='Contact only', kind='Note', status='Planned'))
     api('activities', dict(customerId=second['id'], subject='Second call', kind='Call', status='Planned'))
 elif sys.argv[2] == 'isolation-fixture':
@@ -129,6 +130,7 @@ elif sys.argv[2] == 'isolation-fixture':
     other = str(uuid.uuid4())
     api('tenants', dict(id=other, name='Isolation fixture'))
     foreign = str(uuid.uuid4())
+    foreign_activity = str(uuid.uuid4())
     project = 'web02-' + state.suffix[1:].lower()
     subprocess.run(['docker', 'exec', '-i', project + '-postgres-1', 'psql', '-v', 'ON_ERROR_STOP=1',
                     '-U', 'postgres', '-d', 'web'], check=True, text=True, input=f"""
@@ -139,7 +141,8 @@ elif sys.argv[2] == 'isolation-fixture':
         VALUES (gen_random_uuid(),'Foreign','Contact','{foreign}',true,1,'{{}}','{other}',now(),now());
         INSERT INTO activities.activities ("Id","Subject","Kind","Status","CustomerId","Version",
                                            "CustomFields","TenantId","CreatedAt","UpdatedAt")
-        VALUES (gen_random_uuid(),'Foreign task','Task','Planned','{foreign}',1,'{{}}','{other}',now(),now());
+        VALUES ('{foreign_activity}','Foreign task','Task','Planned','{foreign}',1,'{{}}','{other}',now(),now());
     """)
+    (state / 'foreign-activity').write_text(foreign_activity)
     (state / 'foreign-tenant').write_text(other)
     (state / 'foreign-customer').write_text(foreign)

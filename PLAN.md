@@ -80,9 +80,13 @@ Use **Dodaj aktywność** in the directory to submit a note or task without cust
 
 Check the granted `complete` operation and the current Task status, ID and version. Send only `expectedVersion` to [POST /api/activities/{id}/complete](https://github.com/szydlaczek/OpenNexusApi/blob/151544c12212954f36a40d2104cf5f640dd89f6f/api/specs/contacts-activities.md#complete-a-task). Preserve page and filters on success. Require manual review after conflict or uncertain delivery. See the [browser checks](dev/README.md#task-completion).
 
-### WEB-19 — Filter activities by UTC due day (In review)
+### WEB-19 — Filter activities by UTC due day (Done, [PR #24](https://github.com/szydlaczek/OpenNexusWeb/pull/24))
 
 Add **Termin do (UTC)** to the global directory. Combine the inclusive end of the selected UTC day with kind and status. Reset paging on date changes and omit `dueBefore` when cleared. Verify the [midnight boundary](dev/README.md#activities-directory), undated records and filter retention after writes.
+
+### WEB-20 — Read activity details in the directory (In review)
+
+Open a validated record via [GET /api/activities/{id}](https://github.com/szydlaczek/OpenNexusApi/blob/151544c12212954f36a40d2104cf5f640dd89f6f/api/src/Modules/Activities/Features/ActivityEndpoints.cs#L21) with only `activities.read`. Show the subject, kind, status, plain-text description and available UTC dates. Reload the same filtered page on return. Check [isolation and revocation](dev/README.md#activity-details) without related lookups.
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 

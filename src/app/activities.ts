@@ -14,7 +14,7 @@ import { Session } from './session';
       @if (session.state() === 'authenticated') {
         <button avButton variant="secondary" (click)="session.logout()">Wyloguj się</button>
         @for (revision of [session.identityRevision()]; track revision) {
-          <app-activity-form #editor [attr.inert]="list.completing() ? '' : null"
+          <app-activity-form #editor [hidden]="!!list.detail()" [attr.inert]="list.completing() ? '' : null"
             [customer]="null" [filters]="list.filters()" (created)="list.load(1)" />
           <app-activity-list #list [creating]="editor.saving()" [customer]="null" />
         }
