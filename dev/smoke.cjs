@@ -1194,7 +1194,7 @@ async function check(browser, scenario) {
         await linked(() => click('Odśwież'), 1, criteria, null);
         await visible('Kontakt — Maria Zima');
         await click('Wróć do kontaktu');
-        await visible('Aktywności kontaktu');
+        await page.getByRole('button', { name: 'Aktywności kontaktu', exact: true }).waitFor();
         assert.equal(await page.locator('app-activity-list').count(), 0);
         assert.deepEqual(activityReads, Array(5).fill(row.id));
         console.log('Contact activities with two read grants, isolated pages, filters, revoked 403 and preserved contact passed');
