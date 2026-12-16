@@ -136,9 +136,13 @@ Select a pipeline on the current page. Keep its validated ID in memory and reque
 
 Choose an active stage from the current pipeline page and submit a title, amount and currency. Keep the draft after validation or permission errors. Show a confirmed creation independently of access to the refreshed list. [Test creation and revoked access](dev/README.md#creating-an-opportunity).
 
-### WEB-33 — Mark an open opportunity as won (In review)
+### WEB-33 — Mark an open opportunity as won (Done, [PR #38](https://github.com/szydlaczek/OpenNexusWeb/pull/38))
 
 Confirm a win from current details when operation metadata advertises the transition. Send only the version and Won status. Reload details after success and require fresh review after conflicts. [Verify permissions and persisted data](dev/README.md#marking-an-opportunity-as-won).
+
+### WEB-34 — Mark an open opportunity as lost (In review)
+
+Require a reason and explicit confirmation when metadata grants Open → Lost. Display the saved reason as text only on fresh detail reads. [Check validation, revocation and linked data](dev/README.md#marking-an-opportunity-as-lost).
 
 Deletion and a configurable custom fields UI remain out of scope.
 

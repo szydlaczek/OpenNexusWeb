@@ -133,15 +133,16 @@ elif sys.argv[2] == 'contacts-fixture':
         api('contacts', dict(customerId=demo['id'], firstName='Anna', lastName=f'Test {number:02}',
                              email='long.address.for.mobile.layout@example.test', customFields={}))
     api('contacts', dict(customerId=second['id'], firstName='Jan', lastName='Drugi', customFields={}))
-elif sys.argv[2] == 'win-fixture':
+elif sys.argv[2] == 'closing-fixture':
     api('custom-field-definitions', dict(entityType='sales.opportunity', key='marker', type='Text',
         configuration=dict(label='Marker')))
     demo = api('customers?search=Demo', None, 'GET')['items'][0]
     contact = api('contacts?customerId=' + demo['id'], None, 'GET')['items'][0]
     pipeline = api('sales/pipelines', None, 'GET')['items'][0]
-    api('sales/opportunities', dict(title='Linked sale', description='Keep this description',
-        customerId=demo['id'], contactId=contact['id'], pipelineId=pipeline['id'], stageId=pipeline['stages'][0]['id'],
-        amount=432.19, currency='PLN', expectedCloseOn='2028-01-01', customFields={'marker': 'retain'}))
+    for title in ['Linked sale', 'Second sale']:
+        api('sales/opportunities', dict(title=title, description='Keep this description',
+            customerId=demo['id'], contactId=contact['id'], pipelineId=pipeline['id'], stageId=pipeline['stages'][0]['id'],
+            amount=432.19, currency='PLN', expectedCloseOn='2028-01-01', customFields={'marker': 'retain'}))
 elif sys.argv[2] == 'activities-fixture':
     api('custom-field-definitions', dict(entityType='activities.activity', key='marker', type='Text',
         configuration=dict(label='Marker')))

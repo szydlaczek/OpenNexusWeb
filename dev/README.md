@@ -3,7 +3,7 @@
 Use a clean Linux shell, Docker with Compose v2, Bash, OpenSSL 3, Python 3, Chromium, Node 24 and the .NET 10 SDK from the API's global.json. Use a fresh sibling checkout of [OpenNexusApi](https://github.com/szydlaczek/OpenNexusApi) without user JWT overrides. Run these commands from OpenNexusWeb. This disposable stack is for a trusted local machine only.
 
 ```sh
-git -C ../OpenNexusApi checkout --detach baafa8dfa9fde7d0d3da98ac9259e4f3235155cc
+git -C ../OpenNexusApi checkout --detach 87ef489bd62b6ab9e13444c7c822a08aff25d86f
 npm ci
 bash dev/start.sh ../OpenNexusApi/api
 ```
@@ -71,7 +71,7 @@ The disposable Chrome test creates one opportunity in Local 01 without opportuni
 
 ## Sales opportunities
 
-Choose **Szanse sprzedaży** after signing in. The [list endpoint](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Sales/Features/SalesEndpoints.cs) requires `sales.opportunities.read`. Choose **Otwarte**, **Wygrane** or **Przegrane** to send `Open`, `Won` or `Lost` to the [server before counting and paging](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Sales/Features/Opportunities/OpportunityRequests.cs#L122-L128). **Wszystkie** omits the status parameter. Changing the selection resets the page to one. Paging, **Odśwież** and returning from details retain the selection.
+Choose **Szanse sprzedaży** after signing in. The [list endpoint](https://github.com/szydlaczek/OpenNexusApi/blob/87ef489bd62b6ab9e13444c7c822a08aff25d86f/api/src/Modules/Sales/Features/SalesEndpoints.cs) requires `sales.opportunities.read`. Choose **Otwarte**, **Wygrane** or **Przegrane** to send `Open`, `Won` or `Lost` to the [server before counting and paging](https://github.com/szydlaczek/OpenNexusApi/blob/87ef489bd62b6ab9e13444c7c822a08aff25d86f/api/src/Modules/Sales/Features/Opportunities/OpportunityRequests.cs#L122-L128). **Wszystkie** omits the status parameter. Changing the selection resets the page to one. Paging, **Odśwież** and returning from details retain the selection.
 
 The disposable isolation fixture creates 21 open opportunities and one win in the demo company. The only lost opportunity belongs to another company, so **Przegrane** shows no matches. Chrome checks both pages with the single read permission, verifies that no other module is queried and confirms that a denied refresh clears the rows.
 
@@ -82,6 +82,14 @@ Use **Otwórz** to read a fresh opportunity by ID with the same read grant. The 
 Open an opportunity, choose **Oznacz jako wygraną** and review the confirmation before selecting **Potwierdź wygraną**. The action requires an open record with a valid version and a granted Open → Won transition from `GET /api/metadata/entities/sales.opportunity/operations`. The API checks `sales.opportunities.update` on `POST /api/sales/opportunities/{id}/status`. A conflict requires a fresh read and a new decision. Returning to the list retains the page, status filter and pipeline selection.
 
 The disposable Chrome test uses only opportunity read and update access. It checks revocation, a double click, persisted links and custom data, the new version and a conflict caused by another request closing a second opportunity.
+
+### Marking an opportunity as lost
+
+From an open opportunity, select **Oznacz jako przegraną**, enter a reason and choose **Potwierdź przegraną**. The API must advertise Open → Lost separately. The reason must contain non-whitespace text and fit within 1000 UTF-16 code units before trimming. The form sends the trimmed reason in the JSON body only for Lost. The UI displays it as plain text on fresh Lost detail reads and omits it from lists.
+
+Validation errors keep the draft in memory. Cancelling, leaving, losing access or changing identity clears it. After a conflict or uncertain result, refresh details before deciding again. Chrome checks both outcomes using only opportunity read and update grants.
+
+Use the pinned API from PR #37. It excludes command data from `OpportunityStatusCommand.ToString()`. Infrastructure that captures request bodies may still see the reason.
 
 ## Contact creation
 
@@ -103,7 +111,7 @@ On 409, the draft stays locked until **Wczytaj aktualną wersję** succeeds or t
 
 ## Contact activities
 
-In **Kontakty**, open a contact and choose **Aktywności kontaktu**. The button appears after the contact detail read succeeds. Only then can the user request [activities linked directly to that contact](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Activities/Features/ActivityRequests.cs#L157). Existing rows are read-only. **Wróć do kontaktu** closes it and **Wróć do kontaktów** returns to the same directory page.
+In **Kontakty**, open a contact and choose **Aktywności kontaktu**. The button appears after the contact detail read succeeds. Only then can the user request [activities linked directly to that contact](https://github.com/szydlaczek/OpenNexusApi/blob/87ef489bd62b6ab9e13444c7c822a08aff25d86f/api/src/Modules/Activities/Features/ActivityRequests.cs#L157). Existing rows are read-only. **Wróć do kontaktu** closes it and **Wróć do kontaktów** returns to the same directory page.
 
 Choose **Dodaj aktywność** to create a note or task for the displayed contact. The form sends only the contact link, even if the contact belongs to a customer. With `contacts.read` and `activities.create`, saving can succeed without `activities.read`. If **Zapisano aktywność** appears with a list access warning, the record was saved. Do not submit it again.
 
@@ -113,7 +121,7 @@ The disposable Chrome smoke checks a denied write, a single successful POST on d
 
 Choose **Aktywności** in the signed-in menu. The disposable `activities-only` fixture grants only `activities.read`. The smoke checks both pages, including a contact-only note, UTC deadlines, filter changes from page two, empty results and a 403 after revocation. No related records are fetched. Linked IDs, related names and custom fields are omitted from the display.
 
-Use **Szukaj w aktywnościach** and press Enter or **Szukaj**. The [API](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Activities/Features/ActivityRequests.cs#L149-L152) matches a literal, case-sensitive fragment of the subject or description. The [limit](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Activities/Features/ActivityValidation.cs#L47) is 200 UTF-16 code units before trimming. **Wyczyść frazę** removes only this filter. The Web app keeps the term in memory, outside the address bar and browser storage. A submitted nonempty term goes only in the JSON body of [POST /api/activities/search](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Activities/Features/ActivitySearchEndpoint.cs), together with pagination and active filters. Infrastructure may log request bodies. With no term the directory uses GET without `search`. Chrome checks a simulated 405 and a real revoked 403 without GET fallback. Use synthetic terms in the demo.
+Use **Szukaj w aktywnościach** and press Enter or **Szukaj**. The [API](https://github.com/szydlaczek/OpenNexusApi/blob/87ef489bd62b6ab9e13444c7c822a08aff25d86f/api/src/Modules/Activities/Features/ActivityRequests.cs#L149-L152) matches a literal, case-sensitive fragment of the subject or description. The [limit](https://github.com/szydlaczek/OpenNexusApi/blob/87ef489bd62b6ab9e13444c7c822a08aff25d86f/api/src/Modules/Activities/Features/ActivityValidation.cs#L47) is 200 UTF-16 code units before trimming. **Wyczyść frazę** removes only this filter. The Web app keeps the term in memory, outside the address bar and browser storage. A submitted nonempty term goes only in the JSON body of [POST /api/activities/search](https://github.com/szydlaczek/OpenNexusApi/blob/87ef489bd62b6ab9e13444c7c822a08aff25d86f/api/src/Modules/Activities/Features/ActivitySearchEndpoint.cs), together with pagination and active filters. Infrastructure may log request bodies. With no term the directory uses GET without `search`. Chrome checks a simulated 405 and a real revoked 403 without GET fallback. Use synthetic terms in the demo.
 
 Choose **Dodaj aktywność** here for a standalone note or task. The [API reference guard](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d750b7b10c711236ed8f8c0142da/api/src/Modules/Activities/Services/ActivityReferencesGuard.cs) skips linked record checks when both links are absent. The form sends only subject, kind, initial status, description and UTC due time. After 403 the draft stays open. The smoke grants the disposable account only `activities.create` and `activities.read` and checks a single 201 after two clicks. The refreshed first page retains the filters. A message explains when the filters hide the new record. After an uncertain response, refresh the list and check the filters before manually trying again.
 
@@ -131,7 +139,7 @@ In the global **Aktywności** list, **Oznacz jako ukończone** is available for 
 
 The disposable smoke creates a standalone task in Chrome with a local deadline, then switches to only `activities.read` and `activities.update`. It checks one completion on double click, disappearance under Planned, the original deadline under Completed and a separate task for revocation and a concurrent completion. No customer access is needed.
 
-For completed tasks, **Otwórz ponownie** requires the separate [reopen capability](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Activities/ActivitiesMetadata.cs#L36). The smoke checks a single versioned POST on double click, disappearance from Completed and return under Planned with the original description and deadline and no completion time. It also verifies revocation and conflict with no automatic retries.
+For completed tasks, **Otwórz ponownie** requires the separate [reopen capability](https://github.com/szydlaczek/OpenNexusApi/blob/87ef489bd62b6ab9e13444c7c822a08aff25d86f/api/src/Modules/Activities/ActivitiesMetadata.cs#L36). The smoke checks a single versioned POST on double click, disappearance from Completed and return under Planned with the original description and deadline and no completion time. It also verifies revocation and conflict with no automatic retries.
 
 ## Quick activity acceptance
 

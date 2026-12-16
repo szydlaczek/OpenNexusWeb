@@ -1,7 +1,7 @@
 import { Component, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
-import { OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecordId } from './session';
+import { CloseStatus, lossReason, OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecordId } from './session';
 
 @Component({
   selector: 'app-opportunities',
@@ -27,12 +27,12 @@ import { OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecor
         @if (detail(); as view) {
           <button avButton variant="secondary" [disabled]="view === 'saving'" (click)="load(current)">Wróć do szans sprzedaży</button>
           @if (view === 'saving') {
-            <p role="status">Zapisywanie wygranej…</p>
+            <p role="status">Zapisywanie statusu…</p>
           } @else if (view === 'conflict' || view === 'uncertain' || view === 'forbidden') {
             @if (view === 'conflict') {
               <p role="alert">Szansa uległa zmianie. Odśwież szczegóły i sprawdź aktualny status przed decyzją.</p>
             } @else if (view === 'forbidden') {
-              <p role="alert">Brak uprawnień do oznaczenia szansy jako wygranej.</p>
+              <p role="alert">Brak uprawnień do oznaczenia wyniku szansy.</p>
             } @else {
               <p role="alert">Nie udało się potwierdzić zapisu. Sprawdź aktualny status szansy.</p>
             }
@@ -46,15 +46,26 @@ import { OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecor
           } @else {
             <h2>{{ view.title }}</h2>
             <p>Status: {{ statuses[view.status] }}</p>
-            @if (view.winVersion) {
-              @if (confirming()) {
-                <p>Czy oznaczyć tę szansę jako wygraną? Spowoduje to jej zamknięcie.</p>
-                <div class="actions">
-                  <button avButton (click)="win(view)">Potwierdź wygraną</button>
-                  <button avButton variant="secondary" (click)="confirming.set(false)">Anuluj</button>
-                </div>
-              } @else {
-                <button avButton (click)="confirming.set(true)">Oznacz jako wygraną</button>
+            @if (view.lostReason) {
+              <p>Przyczyna przegranej</p>
+              <p class="description lost-reason">{{ view.lostReason }}</p>
+            }
+            @if (confirming(); as target) {
+              <p>Czy oznaczyć tę szansę jako {{ target === 'Won' ? 'wygraną' : 'przegraną' }}? Spowoduje to jej zamknięcie.</p>
+              @if (target === 'Lost') {
+                <label>Przyczyna przegranej (wymagana, do 1000 znaków)
+                  <textarea #draft required autocomplete="off" spellcheck="false" rows="4"
+                    [value]="reason" (input)="reason = draft.value; invalid.set(false)"></textarea>
+                </label>
+                @if (invalid()) { <p role="alert">Sprawdź przyczynę. Wpisz od 1 do 1000 znaków.</p> }
+              }
+              <div class="actions">
+                <button avButton (click)="close(view)">{{ target === 'Won' ? 'Potwierdź wygraną' : 'Potwierdź przegraną' }}</button>
+                <button avButton variant="secondary" (click)="cancel()">Anuluj</button>
+              </div>
+            } @else {
+              @for (action of view.actions; track action) {
+                <button avButton (click)="confirming.set(action)">{{ action === 'Won' ? 'Oznacz jako wygraną' : 'Oznacz jako przegraną' }}</button>
               }
             }
             <p class="description">{{ view.description || 'Brak opisu.' }}</p>
@@ -117,7 +128,9 @@ export class Opportunities {
   protected readonly page = signal<OpportunityPage | 'denied' | 'error' | null>(null);
   protected readonly validRecordId = validRecordId;
   protected readonly detail = signal<OpportunityDetail | 'saving' | 'conflict' | 'uncertain' | 'forbidden' | 'loading' | 'missing' | 'error' | null>(null);
-  protected readonly confirming = signal(false);
+  protected readonly confirming = signal<CloseStatus | null>(null);
+  protected readonly invalid = signal(false);
+  protected reason = '';
   protected selectedId = '';
   protected status: OpportunityRow['status'] | '' = '';
   protected current = 1;
@@ -128,14 +141,14 @@ export class Opportunities {
     effect(() => {
       this.revision = this.session.identityRevision();
       this.selectedId = '';
-      this.confirming.set(false);
+      this.cancel();
       this.status = '';
       this.detail.set(null);
       this.request?.abort();
       this.page.set(null);
       if (this.session.state() === 'authenticated') void this.load(1);
     });
-    inject(DestroyRef).onDestroy(() => this.request?.abort());
+    inject(DestroyRef).onDestroy(() => { this.request?.abort(); this.cancel(); });
   }
 
   protected changeStatus(value: string) {
@@ -162,22 +175,35 @@ export class Opportunities {
       (!scope || scope.revision === this.revision);
   }
 
-  protected async win(item: OpportunityDetail) {
-    if (!this.currentSession() || !this.confirming() || this.detail() !== item || item.id !== this.selectedId ||
-        !item.winVersion || item.status !== 'Open') return;
-    this.confirming.set(false);
+  protected cancel() {
+    this.confirming.set(null);
+    this.invalid.set(false);
+    this.reason = '';
+  }
+
+  protected async close(item: OpportunityDetail) {
+    const target = this.confirming();
+    if (!this.currentSession() || !target || this.detail() !== item || item.id !== this.selectedId ||
+        !item.actions.includes(target) || item.status !== 'Open') return;
+    if (target === 'Lost' && !lossReason(this.reason)) return this.invalid.set(true);
     this.detail.set('saving');
     const request = this.request = new AbortController();
-    const result = await this.session.winOpportunity(item, request.signal, this.pipeline()?.id ?? null)
+    const result = await this.session.closeOpportunity(item, target, this.reason, request.signal, this.pipeline()?.id ?? null)
       .catch(() => 'uncertain' as const);
     if (request.signal.aborted || !this.currentSession()) return;
+    if (result === 'invalid') {
+      this.invalid.set(true);
+      this.detail.set(item);
+      return;
+    }
+    this.cancel();
     if (result === 'saved') await this.read(item.id);
     else this.detail.set(result);
   }
 
   protected async read(id: string) {
     if (!this.currentSession() || !validRecordId(id) || id !== this.selectedId) return;
-    this.confirming.set(false);
+    this.cancel();
     this.request?.abort();
     const request = this.request = new AbortController();
     this.page.set(null);
@@ -196,7 +222,7 @@ export class Opportunities {
 
   protected async load(number: number) {
     this.selectedId = '';
-    this.confirming.set(false);
+    this.cancel();
     this.detail.set(null);
     this.request?.abort();
     const request = this.request = new AbortController();
