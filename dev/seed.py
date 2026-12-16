@@ -84,12 +84,14 @@ elif sys.argv[2] == 'required-activity-field':
 elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'contacts-creator', 'contacts-editor',
                      'activities-reader', 'activities-completer', 'activities-only', 'activities-writer', 'activities-without-customer',
                      'writer-fixture', 'field-reader-fixture', 'contact-activities-reader', 'contact-activity-creator',
-                     'opportunities-reader', 'pipelines-reader', 'sales-reader', 'opportunity-creator'):
+                     'opportunities-reader', 'pipelines-reader', 'sales-reader', 'opportunity-creator', 'opportunity-updater'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
     if sys.argv[2] in ('activities-completer', 'activities-only', 'activities-without-customer', 'contacts-only', 'contacts-creator', 'contacts-editor'):
         permissions.remove('customers.read')
+    if sys.argv[2] == 'opportunity-updater':
+        permissions = ['sales.opportunities.read', 'sales.opportunities.update']
     if sys.argv[2] == 'opportunity-creator':
         permissions = ['sales.opportunities.create', 'sales.pipelines.read']
     if sys.argv[2] == 'sales-reader':
@@ -131,6 +133,15 @@ elif sys.argv[2] == 'contacts-fixture':
         api('contacts', dict(customerId=demo['id'], firstName='Anna', lastName=f'Test {number:02}',
                              email='long.address.for.mobile.layout@example.test', customFields={}))
     api('contacts', dict(customerId=second['id'], firstName='Jan', lastName='Drugi', customFields={}))
+elif sys.argv[2] == 'win-fixture':
+    api('custom-field-definitions', dict(entityType='sales.opportunity', key='marker', type='Text',
+        configuration=dict(label='Marker')))
+    demo = api('customers?search=Demo', None, 'GET')['items'][0]
+    contact = api('contacts?customerId=' + demo['id'], None, 'GET')['items'][0]
+    pipeline = api('sales/pipelines', None, 'GET')['items'][0]
+    api('sales/opportunities', dict(title='Linked sale', description='Keep this description',
+        customerId=demo['id'], contactId=contact['id'], pipelineId=pipeline['id'], stageId=pipeline['stages'][0]['id'],
+        amount=432.19, currency='PLN', expectedCloseOn='2028-01-01', customFields={'marker': 'retain'}))
 elif sys.argv[2] == 'activities-fixture':
     api('custom-field-definitions', dict(entityType='activities.activity', key='marker', type='Text',
         configuration=dict(label='Marker')))
