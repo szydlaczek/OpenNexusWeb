@@ -46,6 +46,8 @@ interface Page<T> {
   totalCount: number;
 }
 
+export type OpportunityPage = Page<{ title: string; status: 'Open' | 'Won' | 'Lost' }>;
+
 export type ActivityKind = 'Note' | 'Task' | 'Call' | 'Meeting';
 export type ActivityStatus = 'Planned' | 'InProgress' | 'Completed' | 'Cancelled';
 export interface ActivityFilters {
@@ -281,6 +283,20 @@ export class Session {
     return this.list<CustomerPage>(customersPath, params, query.page, signal);
   }
 
+  async opportunities(page: number, signal: AbortSignal) {
+    if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
+    const params = new URLSearchParams({ page: String(page), pageSize: '20' });
+    const result = await this.list<OpportunityPage>('/api/sales/opportunities', params, page, signal);
+    if (!result || result === 'denied') return result;
+    const items = result.items.map(({ title, status }) => {
+      if (typeof title !== 'string' || !title.trim() || !['Open', 'Won', 'Lost'].includes(status)) {
+        throw new Error('Invalid opportunity');
+      }
+      return { title, status };
+    });
+    return { items, page, pageSize: result.pageSize, totalCount: result.totalCount };
+  }
+
   async allContacts(page: number, signal: AbortSignal) {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
@@ -412,7 +428,7 @@ export class Session {
     return result;
   }
 
-  private async list<T extends Page<unknown>>(path: typeof customersPath | '/api/contacts' | '/api/activities',
+  private async list<T extends Page<unknown>>(path: typeof customersPath | '/api/contacts' | '/api/activities' | '/api/sales/opportunities',
       params: URLSearchParams, number: number, signal: AbortSignal): Promise<T | 'denied' | null> {
     return this.parseList<T>(await this.request(path + '?' + params, signal), number, signal);
   }

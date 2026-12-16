@@ -83,12 +83,15 @@ elif sys.argv[2] == 'required-activity-field':
         configuration=dict(label='Reason', required=True)))
 elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'contacts-creator', 'contacts-editor',
                      'activities-reader', 'activities-completer', 'activities-only', 'activities-writer', 'activities-without-customer',
-                     'writer-fixture', 'field-reader-fixture', 'contact-activities-reader', 'contact-activity-creator'):
+                     'writer-fixture', 'field-reader-fixture', 'contact-activities-reader', 'contact-activity-creator',
+                     'opportunities-reader'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
     if sys.argv[2] in ('activities-completer', 'activities-only', 'activities-without-customer', 'contacts-only', 'contacts-creator', 'contacts-editor'):
         permissions.remove('customers.read')
+    if sys.argv[2] == 'opportunities-reader':
+        permissions = ['sales.opportunities.read']
     if sys.argv[2] == 'contact-activity-creator':
         permissions = ['contacts.read', 'activities.create']
     if sys.argv[2] == 'contact-activities-reader':
@@ -158,6 +161,23 @@ elif sys.argv[2] == 'isolation-fixture':
         INSERT INTO activities.activities ("Id","Subject","Kind","Status","CustomerId","Version",
                                            "CustomFields","TenantId","CreatedAt","UpdatedAt")
         VALUES ('{foreign_activity}','Foreign task','Task','Planned','{foreign}',1,'{{}}','{other}',now(),now());
+
+        WITH pipelines AS (
+            INSERT INTO sales.pipelines ("Id","Name","NormalizedName","IsActive","Version","CreatedAt","UpdatedAt","TenantId")
+            SELECT gen_random_uuid(),'Demo','DEMO',true,1,now(),now(),company
+            FROM (VALUES ('{uuid.UUID(tenant)}'::uuid), ('{other}'::uuid)) AS companies(company)
+            RETURNING "TenantId","Id"
+        ), stages AS (
+            INSERT INTO sales.stages ("Id","PipelineId","Name","Position","Probability","IsActive","CreatedAt","UpdatedAt","TenantId")
+            SELECT gen_random_uuid(),"Id",'Initial',1,50,true,now(),now(),"TenantId" FROM pipelines
+            RETURNING "TenantId","PipelineId","Id"
+        )
+        INSERT INTO sales.opportunities ("Id","Title","PipelineId","StageId","Amount","Currency","Probability",
+            "Status","ExpectedCloseOn","Version","CustomFields","CreatedAt","UpdatedAt","TenantId")
+        SELECT gen_random_uuid(), CASE WHEN "TenantId" = '{other}' THEN 'Foreign deal' ELSE 'Demo deal ' || n END,
+            "PipelineId","Id",100,'PLN',50,'Open',date '2030-01-01' + n,1,'{{}}',now(),now(),"TenantId"
+        FROM stages CROSS JOIN generate_series(1, 21) AS numbers(n)
+        WHERE "TenantId" <> '{other}' OR n = 1;
     """)
     (state / 'foreign-activity').write_text(foreign_activity)
     (state / 'foreign-tenant').write_text(other)
