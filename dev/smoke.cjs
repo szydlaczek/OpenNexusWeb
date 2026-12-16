@@ -395,6 +395,15 @@ async function check(browser, scenario) {
     await visible('10:30 UTC');
     assert.equal(await page.getByRole('button', { name: 'Dodaj aktywność' }).count(), 1);
     await activities(() => click('Następna'), null, 2, {}, 24, ['Task 21', 'Direct note', 'Contact only', 'Second call']);
+    const dueDay = page.getByLabel('Termin do (UTC)', { exact: true });
+    const cutoff = { dueBefore: '2030-01-02T23:59:59.999999Z' };
+    const throughDay = await activities(() => dueDay.fill('2030-01-02'), null, 1, cutoff, 2, first.slice(0, 2));
+    assert.match(throughDay[1].dueAt, /^2030-01-02T23:59:59[.]999999/);
+    await activities(() => select('Status', 'Planned'), null, 1, { ...cutoff, status: 'Planned' }, 2, first.slice(0, 2));
+    await activities(() => select('Status', 'InProgress'), null, 1, { ...cutoff, status: 'InProgress' }, 0, []);
+    await activities(() => dueDay.fill(''), null, 1, { status: 'InProgress' }, 2, ['Task 21', 'Direct note']);
+    await activities(() => select('Status', ''), null, 1, {}, 24, first);
+    console.log('Inclusive UTC last microsecond, next midnight excluded, undated rows, status and clear passed in Warsaw');
     await activities(() => select('Rodzaj', 'Task'), null, 1, tasks, 21, first);
     await activities(() => click('Następna'), null, 2, tasks, 21, ['Task 21']);
     await activities(() => select('Status', 'InProgress'), null, 1,
@@ -475,15 +484,19 @@ async function check(browser, scenario) {
     const updater = await page.request.get('http://127.0.0.1:5080/api/me', local);
     assert.deepEqual((await updater.json()).permissions.sort(), ['activities.read', 'activities.update']);
     await activities(() => click('Odśwież'), null, 1, planned, 21, taskRows(task.subject));
+    const throughJanuary = { dueBefore: '2030-01-31T23:59:59.999999Z' };
+    await activities(() => dueDay.fill('2030-01-31'), null, 1, { ...planned, ...throughJanuary }, 21, taskRows(task.subject));
     const [done] = await Promise.all([
       page.waitForResponse(r => r.url() === completion(newTask.id)),
-      activities(() => completeButton(task.subject).evaluate(b => { b.click(); b.click(); }), null, 1, planned, 20, first),
+      activities(() => completeButton(task.subject).evaluate(b => { b.click(); b.click(); }), null, 1, { ...planned, ...throughJanuary }, 20, first),
     ]);
     assert.equal(done.status(), 200);
     await visible('Oznaczono zadanie jako ukończone');
     assert.deepEqual(completions, [[completion(newTask.id), { expectedVersion: newTask.version }]]);
     const [finished] = await activities(() => select('Status', 'Completed'), null, 1,
-      { kind: 'Task', status: 'Completed' }, 1, [task.subject]);
+      { kind: 'Task', status: 'Completed', ...throughJanuary }, 1, [task.subject]);
+    assert.equal(await dueDay.inputValue(), '2030-01-31');
+    await activities(() => dueDay.fill(''), null, 1, { kind: 'Task', status: 'Completed' }, 1, [task.subject]);
     assert.equal(finished.id, newTask.id);
     assert.equal(finished.version, newTask.version + 1);
     assert.equal(finished.status, 'Completed');
@@ -536,6 +549,7 @@ async function check(browser, scenario) {
     await visible('Demo Web');
 
     await activities(() => click('Aktywności klienta Demo Web'), demo, 1, {}, 22, first);
+    assert.equal(await dueDay.count(), 0);
     await visible('10:30 UTC');
     await activities(() => click('Następna'), demo, 2, {}, 22, ['Task 21', 'Direct note']);
     assert.equal(await page.locator('time').count(), 1);

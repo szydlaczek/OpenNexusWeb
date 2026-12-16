@@ -48,6 +48,18 @@ interface Page<T> {
 
 export type ActivityKind = 'Note' | 'Task' | 'Call' | 'Meeting';
 export type ActivityStatus = 'Planned' | 'InProgress' | 'Completed' | 'Cancelled';
+export interface ActivityFilters {
+  kind: string;
+  status: string;
+  dueDay: string;
+}
+
+export function validUtcDay(day: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000')) return false;
+  const date = new Date(day + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
+}
+
 export interface QuickActivity {
   subject: string;
   kind: 'Note' | 'Task';
@@ -294,11 +306,16 @@ export class Session {
     return 200;
   }
 
-  async allActivities(page: number, kind: string, status: string, signal: AbortSignal) {
+  async allActivities(page: number, { kind, status, dueDay }: ActivityFilters, signal: AbortSignal) {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
     if (kind) params.set('kind', kind);
     if (status) params.set('status', status);
+    // PostgreSQL timestamps retain microseconds. Date.toISOString() would stop at milliseconds.
+    if (dueDay !== '') {
+      if (!validUtcDay(dueDay)) throw new Error('Invalid UTC day');
+      params.set('dueBefore', dueDay + 'T23:59:59.999999Z');
+    }
     const result = await this.list<ActivityPage>('/api/activities', params, page, signal);
     if (!result || result === 'denied') return result;
     const items = result.items.map(({ id, subject, kind, status, dueAt, version }) => ({ id, subject, kind, status, dueAt, version }));
