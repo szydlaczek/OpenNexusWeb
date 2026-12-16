@@ -1,0 +1,6 @@
+**
+!dist/open-nexus-web/browser/index.html
+!dist/open-nexus-web/browser/main-*.js
+!dist/open-nexus-web/browser/chunk-*.js
+!dist/open-nexus-web/browser/styles-*.css
+!runtime/nginx.conf

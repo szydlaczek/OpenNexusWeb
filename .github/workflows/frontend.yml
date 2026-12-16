@@ -19,6 +19,10 @@ jobs:
       - run: npm ci
       - run: npm run build -- --configuration production
       - run: npm test -- --watch=false
+      - name: Test static runtime image on loopback
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.62.1
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" bash runtime/smoke.sh --browser
 
   local-sign-in:
     runs-on: ubuntu-latest
@@ -40,6 +44,14 @@ jobs:
       - uses: actions/setup-dotnet@v5
         with:
           global-json-file: OpenNexusApi/api/global.json
+      - name: Preload disposable services with a Docker Official Images mirror fallback
+        run: |
+          for image in postgres:17-alpine rabbitmq:4-alpine; do
+            if ! docker pull "$image"; then
+              docker pull "public.ecr.aws/docker/library/$image"
+              docker tag "public.ecr.aws/docker/library/$image" "$image"
+            fi
+          done
       - name: Test disposable stack and browser login
         working-directory: OpenNexusWeb
         run: |
