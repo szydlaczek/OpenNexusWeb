@@ -94,6 +94,73 @@ async function checkPipelines(page, click, visible) {
   console.log('Pipelines read only: isolation, pagination, stage order and revocation passed');
 }
 
+async function checkPipelineScope(page, click, visible) {
+  const pipelines = base + '/api/sales/pipelines?page=';
+  const opportunities = base + '/api/sales/opportunities';
+  const all = opportunities + '?page=1&pageSize=20';
+  const requests = [];
+  const expected = [];
+  const track = request => {
+    if (request.url().startsWith(base + '/api/')) requests.push([request.method(), request.url()]);
+  };
+  page.on('request', track);
+  async function get(url, action, status = 200) {
+    expected.push(['GET', url]);
+    const [response] = await Promise.all([page.waitForResponse(url), action()]);
+    assert.equal(response.status(), status);
+    return response;
+  }
+  const link = name => page.getByRole('link', { name, exact: true }).click();
+  const rights = async response => {
+    const profile = await page.request.get('http://127.0.0.1:5080/api/me', {
+      headers: { Authorization: await response.request().headerValue('authorization') }, maxRedirects: 0,
+    });
+    return (await profile.json()).permissions.sort();
+  };
+  grant('pipelines-reader');
+  const first = await get(pipelines + '1&pageSize=20', () => link('Lejki sprzedaży'));
+  const demo = (await first.json()).items[0];
+  const scope = '&pipelineId=' + demo.id;
+  const denied = await get(all + scope, () => click('Pokaż szanse: Demo'), 403);
+  await visible('Brak uprawnień do odczytu szans sprzedaży');
+  assert.deepEqual(await rights(denied), ['sales.pipelines.read']);
+  assert.equal(await page.locator('main li').count(), 0);
+  assert.deepEqual(requests, expected);
+
+  grant('sales-reader');
+  const scoped = await get(all + scope, () => click('Odśwież'));
+  assert.deepEqual(await rights(scoped), ['sales.opportunities.read', 'sales.pipelines.read']);
+  await visible('Liczba szans: 21 · Strona 1 z 2');
+  assert.equal(page.url(), base + '/pipelines');
+  assert.ok(!(await page.locator('main').innerText()).includes('Initial'));
+  await get(all + '&status=Open' + scope, () => page.getByRole('combobox').selectOption('Open'));
+  const next = opportunities + '?page=2&pageSize=20&status=Open' + scope;
+  const second = await get(next, () => click('Następna'));
+  const [deal] = (await second.json()).items;
+  assert.equal(deal.pipelineId, demo.id);
+  await visible('Liczba szans: 21 · Strona 2 z 2');
+  await get(next, () => click('Odśwież'));
+  await get(opportunities + '/' + deal.id, () => click('Otwórz szansę Demo deal 21'));
+  await page.getByRole('heading', { name: deal.title, exact: true }).waitFor();
+  await get(next, () => click('Wróć do szans sprzedaży'));
+  await visible('Liczba szans: 21 · Strona 2 z 2');
+  assert.equal(await page.getByRole('combobox').inputValue(), 'Open');
+  await get(pipelines + '1&pageSize=20', () => click('Wróć do lejków'));
+  const last = await get(pipelines + '2&pageSize=20', () => click('Następna'));
+  const [other] = (await last.json()).items;
+  assert.notEqual(other.id, demo.id);
+  await get(all + '&pipelineId=' + other.id, () => click('Pokaż szanse: Local 20'));
+  await visible('Liczba szans: 1 · Strona 1 z 1');
+  assert.deepEqual(await page.locator('main li strong').allTextContents(), ['Demo deal 22']);
+  await get(all, () => link('Wszystkie szanse sprzedaży'));
+  await visible('Liczba szans: 22 · Strona 1 z 2');
+  assert.equal(page.url(), base + '/opportunities');
+  assert.equal(await page.getByText('Zakres: wybrany lejek sprzedaży').count(), 0);
+  page.off('request', track);
+  assert.deepEqual(requests, expected);
+  console.log('Pipeline scope: independent grants, no fallback, two pipelines, paging, status, detail return and clear passed');
+}
+
 async function check(browser, scenario) {
   const owner = scenario === 'owner';
   const expiry = scenario === 'expiry';
@@ -369,6 +436,7 @@ async function check(browser, scenario) {
       detailUrl, url(2, 'Open'), detailUrl, url(1),
     ].map(path => ['GET', path]));
     console.log('Opportunities read only, two isolated pages, no related requests and revoked 403 passed');
+    await checkPipelineScope(page, click, visible);
   } finally {
     grant('allow');
   }

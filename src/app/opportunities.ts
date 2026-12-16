@@ -1,4 +1,4 @@
-import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
 import { OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecordId } from './session';
@@ -53,7 +53,7 @@ import { OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecor
         } @else {
           @let count = pages(result);
           @if (!result.totalCount) {
-            <p role="status">{{ status ? 'Brak szans pasujących do wybranego statusu.' : 'Brak szans sprzedaży w tej firmie.' }}</p>
+            <p role="status">{{ status ? 'Brak szans pasujących do wybranego statusu.' : pipeline() ? 'Brak szans w wybranym lejku.' : 'Brak szans sprzedaży w tej firmie.' }}</p>
           } @else if (result.page > count) {
             <p role="status">Ta strona jest już pusta. Wróć na poprzednią stronę.</p>
           } @else {
@@ -89,6 +89,7 @@ import { OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecor
   `,
 })
 export class Opportunities {
+  readonly pipeline = input<{ id: string; revision: number } | null>(null);
   protected readonly session = inject(Session);
   protected readonly statuses = { Open: 'Otwarta', Won: 'Wygrana', Lost: 'Przegrana' };
   protected readonly page = signal<OpportunityPage | 'denied' | 'error' | null>(null);
@@ -129,7 +130,7 @@ export class Opportunities {
     const request = this.request = new AbortController();
     this.page.set(null);
     this.detail.set('loading');
-    const result = await this.session.opportunity(item.id, request.signal).catch(() => 'error' as const);
+    const result = await this.session.opportunity(item.id, request.signal, this.pipeline()?.id ?? null).catch(() => 'error' as const);
     if (request.signal.aborted || this.revision !== this.session.identityRevision() ||
         this.session.state() !== 'authenticated') return;
     if (result === 'denied') {
@@ -146,9 +147,11 @@ export class Opportunities {
     this.request?.abort();
     const request = this.request = new AbortController();
     const revision = this.session.identityRevision();
+    const scope = this.pipeline();
+    if (scope && scope.revision !== revision) return;
     this.current = number;
     this.page.set(null);
-    const result = await this.session.opportunities(number, this.status, request.signal).catch(() => 'error' as const);
+    const result = await this.session.opportunities(number, this.status, request.signal, scope === null ? null : scope.id).catch(() => 'error' as const);
     if (request.signal.aborted || revision !== this.session.identityRevision() ||
         this.session.state() !== 'authenticated') return;
     if (result === 'denied') this.status = '';

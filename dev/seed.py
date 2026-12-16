@@ -84,12 +84,14 @@ elif sys.argv[2] == 'required-activity-field':
 elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'contacts-creator', 'contacts-editor',
                      'activities-reader', 'activities-completer', 'activities-only', 'activities-writer', 'activities-without-customer',
                      'writer-fixture', 'field-reader-fixture', 'contact-activities-reader', 'contact-activity-creator',
-                     'opportunities-reader', 'pipelines-reader'):
+                     'opportunities-reader', 'pipelines-reader', 'sales-reader'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
     if sys.argv[2] in ('activities-completer', 'activities-only', 'activities-without-customer', 'contacts-only', 'contacts-creator', 'contacts-editor'):
         permissions.remove('customers.read')
+    if sys.argv[2] == 'sales-reader':
+        permissions = ['sales.pipelines.read', 'sales.opportunities.read']
     if sys.argv[2] == 'pipelines-reader':
         permissions = ['sales.pipelines.read']
     if sys.argv[2] == 'opportunities-reader':
@@ -198,6 +200,12 @@ elif sys.argv[2] == 'isolation-fixture':
         INSERT INTO sales.stages ("Id","PipelineId","Name","Position","Probability","IsActive","CreatedAt","UpdatedAt","TenantId")
         SELECT gen_random_uuid(),"Id",label,ordinal,probability,true,now(),now(),"TenantId"
         FROM extra CROSS JOIN (VALUES ('Agreement',2,80),('Review',1,30)) AS steps(label,ordinal,probability);
+
+        UPDATE sales.opportunities o SET "PipelineId" = p."Id", "StageId" = s."Id"
+        FROM sales.pipelines p JOIN sales.stages s ON s."PipelineId" = p."Id" AND s."TenantId" = p."TenantId"
+        WHERE p."TenantId" = '{uuid.UUID(tenant)}' AND p."Name" = 'Local 20' AND s."Position" = 2
+            AND o."TenantId" = p."TenantId" AND o."Title" = 'Demo deal 22';
+
     """)
     (state / 'foreign-opportunity').write_text(foreign_opportunity)
     (state / 'foreign-activity').write_text(foreign_activity)

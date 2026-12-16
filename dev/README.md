@@ -57,6 +57,10 @@ Open **Lejki sprzedaży** after signing in. The view uses only `GET /api/sales/p
 
 The disposable Chrome smoke checks two pages, tenant isolation and stage order with only pipeline read access. Switching the test role to only `sales.opportunities.read` must yield 403 on refresh and clear the list.
 
+Choose **Pokaż szanse** on a pipeline to open the existing opportunities list. Only the validated pipeline ID goes into the API query. It stays out of the browser address and persistent storage. The API checks `sales.opportunities.read` independently. A denied request never triggers an unfiltered query. **Wróć do lejków** reloads the original pipeline page. **Wszystkie szanse sprzedaży** explicitly opens the unfiltered list. Reloading the browser returns to the pipeline list.
+
+Chrome checks the denial with pipeline access alone, then uses both read permissions to distinguish 21 open opportunities in Demo from the single win in Local 20. It checks the exact requests through paging, status selection, refresh, detail return and clearing.
+
 ## Sales opportunities
 
 Choose **Szanse sprzedaży** after signing in. The [list endpoint](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Sales/Features/SalesEndpoints.cs) requires `sales.opportunities.read`. Choose **Otwarte**, **Wygrane** or **Przegrane** to send `Open`, `Won` or `Lost` to the [server before counting and paging](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Sales/Features/Opportunities/OpportunityRequests.cs#L122-L128). **Wszystkie** omits the status parameter. Changing the selection resets the page to one. Paging, **Odśwież** and returning from details retain the selection.
