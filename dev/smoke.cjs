@@ -1498,8 +1498,19 @@ async function check(browser, scenario) {
     await browser.close();
   }
 })().catch(error => {
-  // Browser error details may include callback parameters.
-  const line = error.stack?.match(/smoke[.]cjs:(\d+):/)?.[1];
-  console.error('Browser smoke failed', error.name, line ?? 'unknown line');
   process.exitCode = 1;
+  // Browser errors can contain callback data. Emit only a known file label and line.
+  const files = new Map([
+    [__filename, 'dev/smoke.cjs'],
+    [require.resolve('../e2e/sales.cjs'), 'e2e/sales.cjs'],
+  ]);
+  const stack = typeof error?.stack === 'string' ? error.stack : '';
+  for (const frame of stack.split('\n')) {
+    const match = frame.match(/^\s+at (?:async )?(?:[^()]*?\()?(.+?):(\d+):\d+\)?$/);
+    if (match && files.has(match[1])) {
+      console.error('Browser smoke failed', files.get(match[1]) + ':' + match[2]);
+      return;
+    }
+  }
+  console.error('Browser smoke failed', 'unknown line');
 });
