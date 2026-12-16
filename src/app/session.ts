@@ -280,7 +280,7 @@ export class Session {
   }
 
   async contacts(customerId: string, page: number, signal: AbortSignal) {
-    return this.customerList<ContactPage>('/api/contacts', customerId, page, signal);
+    return this.linkedList<ContactPage>('/api/contacts', 'customerId', customerId, page, signal);
   }
 
   activity(id: string, signal: AbortSignal) {
@@ -374,24 +374,32 @@ export class Session {
   }
 
   async activities(customerId: string, page: number, kind: string, status: string, signal: AbortSignal) {
-    const result = await this.customerList<ActivityPage>('/api/activities', customerId, page, signal, kind, status);
+    const result = await this.linkedList<ActivityPage>('/api/activities', 'customerId', customerId, page, signal, kind, status);
     if (result && result !== 'denied' && result.items.some(item => item.contactId != null)) {
       throw new Error('Unexpected contact link');
     }
     return result;
   }
 
-  private async customerList<T extends ContactPage | ActivityPage>(path: '/api/contacts' | '/api/activities',
-      customerId: string, page: number, signal: AbortSignal, kind = '', status = '') {
-    validateRecordId(customerId);
+  async contactActivities(contactId: string, page: number, kind: string, status: string, signal: AbortSignal) {
+    const result = await this.linkedList<ActivityPage>('/api/activities', 'contactId', contactId, page, signal, kind, status);
+    if (result && result !== 'denied' && result.items.some(item => item.customerId != null)) {
+      throw new Error('Unexpected customer link');
+    }
+    return result;
+  }
+
+  private async linkedList<T extends Page<{ customerId: string | null; contactId?: string | null }>>(path: '/api/contacts' | '/api/activities',
+      key: 'customerId' | 'contactId', id: string, page: number, signal: AbortSignal, kind = '', status = '') {
+    validateRecordId(id);
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
-    const params = new URLSearchParams({ customerId, page: String(page), pageSize: '20' });
+    const params = new URLSearchParams({ [key]: id, page: String(page), pageSize: '20' });
     if (kind) params.set('kind', kind);
     if (status) params.set('status', status);
     const result = await this.list<T>(path, params, page, signal);
     if (result && result !== 'denied' &&
-        result.items.some(item => item.customerId?.toLowerCase() !== customerId.toLowerCase())) {
-      throw new Error('Unexpected customer');
+        result.items.some(item => item[key]?.toLowerCase() !== id.toLowerCase())) {
+      throw new Error('Unexpected record link');
     }
     return result;
   }

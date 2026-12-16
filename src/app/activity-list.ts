@@ -4,6 +4,8 @@ import { AvMessage } from 'avero-ui/message';
 import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, taskAction, TaskAction, Session, validRecordId, validUtcDay } from './session';
 import { ActivityEdit } from './activity-edit';
 
+type ActivityScope = { type: 'global' } | { type: 'customer'; id: string } | { type: 'contact'; id: string };
+
 interface ActivityDetail extends ActivityRow {
   description: string | null;
   dates: { label: string; value: string }[];
@@ -16,7 +18,7 @@ interface ActivityDetail extends ActivityRow {
   styles: ':host { width: 100%; } .filters[hidden] { display: none; } .description { white-space: pre-wrap; }',
   template: `
     <section>
-      @if (customer() === null && !detail() && page() !== 'denied') {
+      @if (scope().type === 'global' && !detail() && page() !== 'denied') {
         <form role="search" autocomplete="off" (submit)="$event.preventDefault(); applySearch(draft())">
           <label>Szukaj w aktywnościach
             <input #phrase type="search" [value]="draft()" (input)="draft.set(phrase.value)"
@@ -48,7 +50,7 @@ interface ActivityDetail extends ActivityRow {
             @for (key of statusKeys; track key) { <option [value]="key">{{ statuses[key] }}</option> }
           </select>
         </label>
-        @if (customer() === null) {
+        @if (scope().type === 'global') {
           <label>Termin do (UTC)
             <input #day type="date" min="0001-01-01" max="9999-12-31" [disabled]="!!pending()"
               aria-describedby="due-help" [attr.aria-invalid]="invalidDay()" (input)="filterDay(day)" />
@@ -87,7 +89,7 @@ interface ActivityDetail extends ActivityRow {
         <p role="status">Pobieranie aktywności…</p>
       } @else if (result === 'denied') {
         <av-message severity="warn" text="Brak uprawnień do odczytu aktywności." />
-        @if (customer() === null) {
+        @if (scope().type === 'global') {
           <button avButton (click)="load()">Odśwież</button>
         }
       } @else if (result === 'unavailable') {
@@ -118,7 +120,7 @@ interface ActivityDetail extends ActivityRow {
                   }
                 </div>
                 <span>{{ statuses[activity.status] }}</span>
-                @if (customer() === null && validRecordId(activity.id)) {
+                @if (scope().type === 'global' && validRecordId(activity.id)) {
                   <button avButton variant="secondary" [disabled]="!!pending() || creating()"
                     [attr.aria-label]="'Otwórz aktywność ' + activity.subject" (click)="open(activity)">Otwórz</button>
                 }
@@ -146,7 +148,7 @@ interface ActivityDetail extends ActivityRow {
   `,
 })
 export class ActivityList {
-  readonly customer = input.required<{ id: string } | null>();
+  readonly scope = input.required<ActivityScope>();
   readonly creating = input(false);
   readonly pending = signal<TaskAction | null>(null);
   protected readonly editingSave = signal(false);
@@ -190,7 +192,7 @@ export class ActivityList {
   }
 
   protected applySearch(value: string) {
-    if (this.pending() || value.length > this.limit || this.customer() !== null) return;
+    if (this.pending() || value.length > this.limit || this.scope().type !== 'global') return;
     this.setSearch(value.trim());
     void this.load(1);
   }
@@ -219,7 +221,7 @@ export class ActivityList {
 
   protected async open(row: ActivityRow) {
     const page = this.page();
-    if (this.customer() !== null || this.creating() || this.pending() || !validRecordId(row.id) ||
+    if (this.scope().type !== 'global' || this.creating() || this.pending() || !validRecordId(row.id) ||
         !page || typeof page === 'string' || !page.items.includes(row) ||
         this.session.identityRevision() !== this.revision || this.session.state() !== 'authenticated') return;
     await this.read(row.id, false);
@@ -282,7 +284,7 @@ export class ActivityList {
     const page = this.page();
     const request = this.request;
     if (!page || typeof page === 'string' || !page.items.includes(row) || !request || request.signal.aborted ||
-        this.customer() !== null || this.availableAction(row) !== action || this.creating() || this.pending() ||
+        this.scope().type !== 'global' || this.availableAction(row) !== action || this.creating() || this.pending() ||
         this.session.identityRevision() !== this.revision || this.session.state() !== 'authenticated') return;
     this.pending.set(action);
     this.success.set(null);
@@ -313,15 +315,26 @@ export class ActivityList {
     if (this.invalidDay()) return;
     const request = this.request = new AbortController();
     try {
-      const customer = this.customer();
+      const scope = this.scope();
       const { kind, status } = this.filters();
-      const result = customer === null
-        ? await this.session.allActivities(page, this.filters(), request.signal)
-        : await this.session.activities(customer.id, page, kind, status, request.signal);
+      let result: ActivityListPage | 'denied' | 'unavailable' | null;
+      switch (scope.type) {
+        case 'global':
+          result = await this.session.allActivities(page, this.filters(), request.signal);
+          break;
+        case 'customer':
+          result = await this.session.activities(scope.id, page, kind, status, request.signal);
+          break;
+        case 'contact':
+          result = await this.session.contactActivities(scope.id, page, kind, status, request.signal);
+          break;
+        default:
+          throw new Error('Invalid activity scope');
+      }
       if (request.signal.aborted) return;
       if (result === 'denied') this.setSearch('');
       this.page.set(result);
-      if (customer === null && result && typeof result !== 'string' && result.items.some(taskAction)) {
+      if (scope.type === 'global' && result && typeof result !== 'string' && result.items.some(taskAction)) {
         const allowed = await this.session.grantedTaskActions(request.signal).catch(() => []);
         if (!request.signal.aborted && this.session.identityRevision() === this.revision) this.allowed.set(allowed);
       }

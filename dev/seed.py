@@ -70,17 +70,27 @@ elif sys.argv[2] == 'hidden-fixture':
     customer = api('customers', dict(name='Paging 25', status='Inactive',
         customFields={'probe': 'restricted-value', 'visible': 'visible-value'}))
     print(customer['id'])
+elif sys.argv[2] == 'contact-activity-fixture':
+    contacts = api('contacts?page=2&pageSize=20', None, 'GET')['items']
+    target, = (item for item in contacts if item['email'] == 'maria@example.test')
+    for number in range(1, 22):
+        api('activities', dict(contactId=target['id'], subject=f'Linked {number:02}',
+                               kind='Task' if number <= 20 else 'Note',
+                               status='InProgress' if number == 1 else 'Planned',
+                               dueAt=f'2031-01-{number:02}T10:00:00Z'))
 elif sys.argv[2] == 'required-activity-field':
     api('custom-field-definitions', dict(entityType='activities.activity', key='reason', type='Text',
         configuration=dict(label='Reason', required=True)))
 elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'contacts-creator', 'contacts-editor',
                      'activities-reader', 'activities-completer', 'activities-only', 'activities-writer', 'activities-without-customer',
-                     'writer-fixture', 'field-reader-fixture'):
+                     'writer-fixture', 'field-reader-fixture', 'contact-activities-reader'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
     if sys.argv[2] in ('activities-completer', 'activities-only', 'activities-without-customer', 'contacts-only', 'contacts-creator', 'contacts-editor'):
         permissions.remove('customers.read')
+    if sys.argv[2] == 'contact-activities-reader':
+        permissions = ['contacts.read', 'activities.read']
     if sys.argv[2] == 'activities-completer':
         permissions.append('activities.update')
     if sys.argv[2] in ('activities-writer', 'activities-without-customer'):

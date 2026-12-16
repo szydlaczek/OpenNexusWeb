@@ -100,9 +100,13 @@ Apply or clear a literal subject or description fragment on page one. Keep the o
 
 Use `POST /api/activities/search` for a submitted term, including on refresh and return from details. Keep GET for lists without a term. Verify [request contents and error handling](dev/README.md#activities-directory) without falling back to a URL query.
 
-### WEB-24 — Edit activity basics in global details (In review)
+### WEB-24 — Edit activity basics in global details (Done, [PR #29](https://github.com/szydlaczek/OpenNexusWeb/pull/29))
 
 Edit subject, description and due time through the granted versioned basic-details operation. Preserve untouched timestamps and require explicit reload after conflicts. Verify [editing and return](dev/README.md#activity-details) without customer access.
+
+### WEB-25 — Read contact activities from the directory (In review)
+
+Open [contact activities](dev/README.md#contact-activities) on demand after a successful contact read. Keep every page and filter scoped to `contactId`. Verify independent activity access without customer lookups and return to the same contacts page.
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 

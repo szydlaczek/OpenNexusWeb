@@ -1,5 +1,6 @@
 import { Component, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
+import { ActivityList } from './activity-list';
 import { ContactForm } from './contact-form';
 import { ContactList, ContactListState } from './contact-list';
 import { RecordDetail } from './record-detail';
@@ -7,7 +8,7 @@ import { Session } from './session';
 
 @Component({
   selector: 'app-contacts',
-  imports: [AvButton, ContactForm, ContactList, RecordDetail],
+  imports: [ActivityList, AvButton, ContactForm, ContactList, RecordDetail],
   styleUrl: './customers.scss',
   template: `
     <h1>Kontakty</h1>
@@ -20,7 +21,16 @@ import { Session } from './session';
           @if (selected(); as contact) {
             <app-record-detail #detail [hidden]="edit()?.open()" kind="Contact" [id]="contact.id" (denied)="deny()" />
             @if (updated()) { <p role="status">Zapisano zmiany kontaktu.</p> }
-            @if (contact.standalone && detail.standaloneContact()) {
+            @if (detail.ready() && !edit()?.open()) {
+              @if (showActivities()) {
+                <button avButton variant="secondary" (click)="showActivities.set(false)">Wróć do kontaktu</button>
+                <h2>Aktywności kontaktu</h2>
+                <app-activity-list [scope]="{ type: 'contact', id: contact.id }" />
+              } @else {
+                <button avButton variant="secondary" (click)="showActivities.set(true)">Aktywności kontaktu</button>
+              }
+            }
+            @if (!showActivities() && contact.standalone && detail.standaloneContact()) {
               <app-contact-form #edit [customerId]="null" [editId]="contact.id"
                 (editing)="updated.set(false)" (updated)="updated.set(true); detail.reload()" />
             }
@@ -42,6 +52,7 @@ import { Session } from './session';
 export class Contacts {
   protected readonly session = inject(Session);
   protected readonly edit = viewChild<ContactForm>('edit');
+  protected readonly showActivities = signal(false);
   protected readonly updated = signal(false);
   protected readonly selected = signal<{ id: string; standalone: boolean } | null>(null);
   protected readonly page = signal<ContactListState>(null);
@@ -65,6 +76,7 @@ export class Contacts {
     if (!page || typeof page === 'string') return;
     const row = page.items.find(item => item.id === id);
     if (!row) return;
+    this.showActivities.set(false);
     this.updated.set(false);
     this.page.set(null);
     this.selected.set({ id, standalone: row.customerId === null });

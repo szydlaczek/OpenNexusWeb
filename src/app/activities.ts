@@ -16,7 +16,7 @@ import { Session } from './session';
         @for (revision of [session.identityRevision()]; track revision) {
           <app-activity-form #editor [hidden]="!!list.detail()" [attr.inert]="list.pending() ? '' : null"
             [customer]="null" [filters]="list.filters()" (created)="list.load(1)" />
-          <app-activity-list #list [creating]="editor.saving()" [customer]="null" />
+          <app-activity-list #list [creating]="editor.saving()" [scope]="{ type: 'global' }" />
         }
       } @else if (session.state() === 'unconfigured') {
         <p>Brak konfiguracji logowania dla tego adresu.</p>
