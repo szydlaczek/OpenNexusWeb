@@ -3,7 +3,7 @@
 Use a clean Linux shell, Docker with Compose v2, Bash, OpenSSL 3, Python 3, Chromium, Node 24 and the .NET 10 SDK from the API's global.json. Use a fresh sibling checkout of [OpenNexusApi](https://github.com/szydlaczek/OpenNexusApi) without user JWT overrides. Run these commands from OpenNexusWeb. This disposable stack is for a trusted local machine only.
 
 ```sh
-git -C ../OpenNexusApi checkout --detach 6ad74757b20ed4bf6080066c303783de92ec9825
+git -C ../OpenNexusApi checkout --detach 7ce5eb52c2dc5b20cb7a31e1a68af12179066a92
 npm ci
 bash dev/start.sh ../OpenNexusApi/api
 ```
@@ -32,6 +32,12 @@ Read the selected file privately using the **Local state** directory from this r
 
 The demo Owner is limited to **Web Demo** and cannot provision tenants or administer Keycloak. Use **Edytuj** on **Demo Web** to check access, then **Anuluj** and **Wyloguj się**. Use Reader for the manual denial checks. These accounts exist only in the disposable development stack. The tested target is Linux. See the [untested Windows instructions](#windows-with-wsl2).
 
+## Open Swagger UI alongside the demo
+
+While signed in as Owner, open [Swagger UI](http://127.0.0.1:5080/swagger) in a second tab. The Development API started by `dev/start.sh` already serves both the panel's API requests and the documentation on port 5080. Leave that process running and skip any separate API launch.
+
+Look for `POST /api/search` in the viewer. Chrome should fetch [the existing OpenAPI document](http://127.0.0.1:5080/openapi/v1.json) with HTTP 200. The viewer is read-only and anonymous. Keep passwords and tokens in the normal panel sign-in flow.
+
 ## Automated browser smoke
 
 Wait for `http://127.0.0.1:4200/` to respond. In a third terminal at the repository root, use installed Google Chrome (Playwright channel `chrome`). The [CI job](../.github/workflows/frontend.yml) uses the same [script](smoke.cjs) with a temporary browser dependency.
@@ -43,7 +49,7 @@ npm install --prefix "$state/browser-tools" --ignore-scripts playwright@1.62.1
 NODE_PATH="$state/browser-tools/node_modules" node dev/smoke.cjs "$state"
 ```
 
-Expect exit 0 and the checks below at 320×640. The first Chrome session signs in as the demo Owner, opens the editor and signs out. The smoke uses that session's bearer only on loopback to check /api/me, one listed tenant, 404 for the other tenant and customer, and 403 for tenant provisioning. A Reader session advances the clock six minutes to check expiry. A fresh Reader login confirms only customers.read via /api/me and completes the workflow. Initially only **Demo Web** should be returned despite the second tenant. The script then adds a second local customer, grants the disposable Reader `contacts.read` and checks both contact lists, including page two for Demo Web. It queries the foreign customer ID with the local Reader and expects zero contacts. Removing only `contacts.read` must hide the displayed contacts while allowing return to Customers. The activities check grants only `activities.read` alongside `customers.read`. It checks direct links across two customers, excludes a contact-only note and a foreign tenant, verifies UTC and changes each filter from page two. Revoking `activities.read` clears the rows and still allows return to Customers. The final field check below uses only disposable data. Stop both servers with Ctrl+C after success or failure and start fresh before repeating.
+Expect exit 0 and the checks below at 320×640. The first Chrome session signs in as the demo Owner, checks Swagger UI and its OpenAPI response in another tab, opens the editor and signs out. The smoke uses that session's bearer only on loopback to check /api/me, one listed tenant, 404 for the other tenant and customer, and 403 for tenant provisioning. A Reader session advances the clock six minutes to check expiry. A fresh Reader login confirms only customers.read via /api/me and completes the workflow. Initially only **Demo Web** should be returned despite the second tenant. The script then adds a second local customer, grants the disposable Reader `contacts.read` and checks both contact lists, including page two for Demo Web. It queries the foreign customer ID with the local Reader and expects zero contacts. Removing only `contacts.read` must hide the displayed contacts while allowing return to Customers. The activities check grants only `activities.read` alongside `customers.read`. It checks direct links across two customers, excludes a contact-only note and a foreign tenant, verifies UTC and changes each filter from page two. Revoking `activities.read` clears the rows and still allows return to Customers. The final field check below uses only disposable data. Stop both servers with Ctrl+C after success or failure and start fresh before repeating.
 
 ## Quick activity acceptance
 
