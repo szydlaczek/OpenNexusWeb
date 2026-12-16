@@ -170,7 +170,10 @@ async function check(browser, scenario) {
     });
     await click('Edytuj kontakt');
     await firstName.fill('Marek');
-    const [renamed] = await Promise.all([put(), save.evaluate(button => { button.click(); button.click(); })]);
+    const [renamed, readback] = await Promise.all([
+      put(), page.waitForResponse(r => r.url() === url && r.request().method() === 'GET'),
+      save.evaluate(button => { button.click(); button.click(); }),
+    ]);
     assert.equal(renamed.status(), 200);
     assert.deepEqual(renamed.request().postDataJSON(), { ...values, firstName: 'Marek', expectedVersion: 1 });
     await visible('Kontakt — Marek Zulu');
@@ -782,12 +785,19 @@ async function check(browser, scenario) {
     await edit();
     await firstName.fill('Irena');
     const put = () => page.waitForResponse(r => r.url() === basic && r.request().method() === 'PUT');
-    const [renamed] = await Promise.all([put(), save.evaluate(button => { button.click(); button.click(); })]);
+    const [renamed, readback] = await Promise.all([
+      put(), page.waitForResponse(r => r.url() === url && r.request().method() === 'GET'),
+      save.evaluate(button => { button.click(); button.click(); }),
+    ]);
     assert.equal(renamed.status(), 200);
     const input = { firstName: 'Irena', lastName: 'Zwolna', isActive: true,
       email: 'iga@example.test', phone: '456', jobTitle: 'Manager', expectedVersion: target.version };
     assert.deepEqual(renamed.request().postDataJSON(), input);
-    assert.deepEqual((await renamed.json()).customFields, { region: 'west' });
+    assert.equal(readback.status(), 200);
+    const result = await readback.json();
+    assert.equal(result.id, target.id);
+    assert.equal(result.customerId, null);
+    assert.deepEqual(result.customFields, { region: 'west' });
     await visible('Kontakt — Irena Zwolna');
     await edit();
     await firstName.fill('Szkic');
