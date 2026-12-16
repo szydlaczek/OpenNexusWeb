@@ -88,6 +88,8 @@ interface ActivityDetail {
         @if (customer() === null) {
           <button avButton (click)="load()">Odśwież</button>
         }
+      } @else if (result === 'unavailable') {
+        <p role="alert">Wyszukiwanie aktywności jest niedostępne. Wyczyść frazę, aby zobaczyć listę.</p>
       } @else if (result === 'review') {
         <p role="alert">{{ warning() }} Odśwież listę i sprawdź aktualny stan zadania.</p>
         <button avButton (click)="load()">Odśwież</button>
@@ -150,7 +152,7 @@ export class ActivityList {
   protected readonly allowed = signal<TaskAction[]>([]);
   protected readonly success = signal<TaskAction | null>(null);
   protected readonly warning = signal('');
-  protected readonly page = signal<ActivityListPage | 'denied' | 'error' | 'review' | null>(null);
+  protected readonly page = signal<ActivityListPage | 'denied' | 'unavailable' | 'error' | 'review' | null>(null);
   private readonly session = inject(Session);
   private readonly revision = this.session.identityRevision();
   protected readonly kinds: Record<ActivityKind, string> = {
@@ -303,7 +305,7 @@ export class ActivityList {
       if (request.signal.aborted) return;
       if (result === 'denied') this.setSearch('');
       this.page.set(result);
-      if (customer === null && result && result !== 'denied' && result.items.some(taskAction)) {
+      if (customer === null && result && typeof result !== 'string' && result.items.some(taskAction)) {
         const allowed = await this.session.grantedTaskActions(request.signal).catch(() => []);
         if (!request.signal.aborted && this.session.identityRevision() === this.revision) this.allowed.set(allowed);
       }

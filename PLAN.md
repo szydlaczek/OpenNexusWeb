@@ -92,9 +92,13 @@ Open a validated record via [GET /api/activities/{id}](https://github.com/szydla
 
 Offer **Otwórz ponownie** only for completed tasks with a granted `reopen` operation. POST only the displayed version and refresh the same filtered page. Require explicit review after conflict or uncertain delivery. Verify [reopening](dev/README.md#task-completion) with only activity read and update permissions.
 
-### WEB-22 — Search the activities directory (In review)
+### WEB-22 — Search the activities directory (Done, [PR #27](https://github.com/szydlaczek/OpenNexusWeb/pull/27))
 
 Apply or clear a literal subject or description fragment on page one. Keep the other filters and retain the applied search through detail navigation and updates. Check [matching and isolation](dev/README.md#activities-directory) with only `activities.read`.
+
+### WEB-23 — Send activity search terms in JSON (In review)
+
+Use `POST /api/activities/search` for a submitted term, including on refresh and return from details. Keep GET for lists without a term. Verify [request contents and error handling](dev/README.md#activities-directory) without falling back to a URL query.
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 
