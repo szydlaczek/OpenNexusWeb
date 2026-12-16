@@ -139,11 +139,14 @@ describe('Activities directory', () => {
       });
 
     it('submits once and refreshes the same filtered page even when the task disappears', async () => {
-      request.mockResolvedValueOnce(page()).mockResolvedValueOnce(tasks()).mockResolvedValueOnce(meta())
+      request.mockResolvedValueOnce(empty()).mockResolvedValueOnce(page()).mockResolvedValueOnce(tasks()).mockResolvedValueOnce(meta())
         .mockResolvedValueOnce(tasks([{ ...task, status: 'InProgress' }], 2)).mockResolvedValueOnce(meta())
         .mockResolvedValueOnce(completed())
         .mockResolvedValueOnce(Response.json({ page: 2, pageSize: 20, totalCount: 20, items: [] }));
       render();
+      await visible('Brak aktywności');
+      type('input[type="search"]', ' Raport ');
+      click('Szukaj');
       await visible('Telefon');
       select(1, 'InProgress');
       await visible(action);
@@ -155,12 +158,12 @@ describe('Activities directory', () => {
       await visible('Oznaczono zadanie jako ukończone');
       await visible('Strona 2');
       expect(root.textContent).not.toContain('Raport');
-      expect(request).toHaveBeenCalledTimes(7);
-      const [url, init] = request.mock.calls[5];
+      expect(request).toHaveBeenCalledTimes(8);
+      const [url, init] = request.mock.calls[6];
       expect(url).toBe('http://127.0.0.1:4200/api/activities/' + id + '/complete');
       expect(init.method).toBe('POST');
       expect(JSON.parse(init.body)).toEqual({ expectedVersion: 4 });
-      expect(request.mock.calls[6][0]).toContain('?page=2&pageSize=20&status=InProgress');
+      expect(request.mock.calls[7][0]).toContain('?page=2&pageSize=20&status=InProgress&search=Raport');
     });
 
     it.each([[401, 'Sesja wygasła'], [403, 'Brak uprawnień'], [404, 'Nie znaleziono'],
@@ -304,6 +307,37 @@ describe('Activities directory', () => {
     });
   });
 
+  const search = 'input[type="search"]';
+  it('applies only on submit, validates before trimming and ignores a late response after clearing', async () => {
+    let finish!: (response: Response) => void;
+    request.mockResolvedValueOnce(page())
+      .mockResolvedValueOnce(Response.json({ page: 2, pageSize: 20, totalCount: 21, items: [row] }))
+      .mockReturnValueOnce(new Promise<Response>(resolve => finish = resolve)).mockResolvedValueOnce(empty());
+    render();
+    await visible('Telefon');
+    click('Następna');
+    await visible('Strona 2');
+    const term = 'Łódź &+%_'.padEnd(200, 'a');
+    type(search, term + ' ');
+    await visible('Skróć frazę');
+    click('Szukaj');
+    type(search, term);
+    await visible('czeka na zatwierdzenie');
+    expect(request).toHaveBeenCalledTimes(2);
+    click('Szukaj');
+    await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(3));
+    expect(Object.fromEntries(new URL(request.mock.calls[2][0]).searchParams))
+      .toEqual({ page: '1', pageSize: '20', search: term });
+    click('Wyczyść frazę');
+    await visible('Brak aktywności');
+    expect(request.mock.calls[3][0]).toMatch(/activities[?]page=1&pageSize=20$/);
+    expect(request.mock.calls[2][1].signal.aborted).toBe(true);
+    finish(page());
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(root.querySelector<HTMLInputElement>(search)?.value).toBe('');
+    expect(root.textContent).not.toContain('Telefon');
+  });
+
   it('validates calendar dates without normalizing impossible days', () => {
     expect(validUtcDay('2024-02-29')).toBe(true);
     for (const value of ['0000-01-01', '2025-02-29', '2024-04-31', '2023-13-01', '2024-01-01T00:00Z']) {
@@ -442,7 +476,7 @@ describe('Activities directory', () => {
     request.mockResolvedValueOnce(new Response(null, { status: 401 }));
     click('Zapisz aktywność');
     await visible('Sesja wygasła');
-    expect(root.querySelector('form')).toBeNull();
+    expect(root.querySelector('app-activity-form form')).toBeNull();
   });
 
   it('aborts pending creation and ignores a late 201 after an identity change', async () => {
@@ -457,20 +491,20 @@ describe('Activities directory', () => {
     expect(request.mock.calls[1][1].signal.aborted).toBe(true);
     finish(created());
     await new Promise(done => setTimeout(done, 0));
-    expect(root.querySelector('form')).toBeNull();
+    expect(root.querySelector('app-activity-form form')).toBeNull();
     expect(root.textContent).not.toContain('Zapisano aktywność');
     expect(request).toHaveBeenCalledTimes(3);
   });
 
   it('keeps only list fields and never resolves related records', async () => {
     request.mockResolvedValueOnce(page()).mockResolvedValueOnce(page());
-    const data = await TestBed.inject(Session).allActivities(1, { kind: '', status: '', dueDay: '' }, new AbortController().signal);
+    const data = await TestBed.inject(Session).allActivities(1, { kind: '', status: '', dueDay: '', search: '' }, new AbortController().signal);
     expect(data).toEqual({ page: 1, pageSize: 20, totalCount: 21, items: [row] });
     render();
     await visible('Telefon');
     expect(root.querySelector('time')?.textContent).toContain('23:15 UTC');
     expect(root.innerHTML).not.toContain('private-');
-    expect(root.querySelector('form')).toBeNull();
+    expect(root.querySelector('app-activity-form form')).toBeNull();
     expect(root.textContent).toContain('Dodaj aktywność');
     expect(request.mock.calls.map(([url]) => url)).toEqual(Array(2).fill(
       'http://127.0.0.1:4200/api/activities?page=1&pageSize=20'));
@@ -491,20 +525,30 @@ describe('Activities directory', () => {
     select(1, 'Planned');
     await vi.waitFor(() => expect(request).toHaveBeenCalledTimes(4));
     expect(request.mock.calls[3][0]).toContain('?page=1&pageSize=20&kind=Call&status=Planned');
+    type(search, 'prywatna fraza');
     client.tokenParsed.tenant_id = 'second';
     client.onAuthRefreshSuccess();
     await visible('Brak aktywności');
+    expect(root.querySelector<HTMLInputElement>(search)?.value).toBe('');
     expect(request.mock.calls[4][0]).toMatch(/activities\?page=1&pageSize=20$/);
     expect([...root.querySelectorAll('select')].map(item => item.value)).toEqual(['', '']);
     expect(root.textContent).not.toContain('Telefon');
   });
 
-  it.each([401, 403])('clears rows after %i on refresh', async status => {
+  it.each([401, 403])('clears rows and phrase after %i on search', async status => {
     request.mockResolvedValueOnce(page()).mockResolvedValueOnce(new Response(null, { status }));
     render();
     await visible('Telefon');
-    click('Odśwież');
+    type(search, 'Telefon');
+    click('Szukaj');
     await visible(status === 401 ? 'Sesja wygasła' : 'Brak uprawnień do odczytu aktywności');
+    expect(root.querySelector<HTMLInputElement>(search)?.value ?? '').toBe('');
+    if (status === 403) {
+      request.mockResolvedValueOnce(empty());
+      click('Odśwież');
+      await visible('Brak aktywności');
+      expect(request.mock.calls[2][0]).not.toContain('search=');
+    }
     expect(root.querySelector('li')).toBeNull();
   });
 });

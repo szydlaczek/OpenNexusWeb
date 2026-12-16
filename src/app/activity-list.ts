@@ -18,6 +18,25 @@ interface ActivityDetail {
   styles: ':host { width: 100%; } .filters[hidden] { display: none; } .description { white-space: pre-wrap; }',
   template: `
     <section>
+      @if (customer() === null && !detail() && page() !== 'denied') {
+        <form role="search" autocomplete="off" (submit)="$event.preventDefault(); applySearch(draft())">
+          <label>Szukaj w aktywnościach
+            <input #phrase type="search" [value]="draft()" (input)="draft.set(phrase.value)"
+              aria-describedby="search-help" [attr.aria-invalid]="draft().length > limit" [disabled]="!!pending()" />
+          </label>
+          <small id="search-help">Dosłowny fragment tematu lub opisu. Wielkość liter ma znaczenie. Do {{ limit }} znaków.</small>
+          @if (draft().length > limit) {
+            <p role="alert">Skróć frazę do {{ limit }} znaków.</p>
+          } @else if (draft().trim() !== filters().search) {
+            <small>Zmiana frazy czeka na zatwierdzenie.</small>
+          }
+          <div class="actions">
+            <button avButton type="submit" [disabled]="!!pending() || draft().length > limit">Szukaj</button>
+            <button avButton type="button" variant="secondary" [disabled]="!!pending()"
+              (click)="applySearch('')">Wyczyść frazę</button>
+          </div>
+        </form>
+      }
       <div class="filters" [hidden]="!!detail()">
         <label>Rodzaj
           <select [disabled]="!!pending()" #kind (change)="filter(kind.value, status.value)">
@@ -145,7 +164,9 @@ export class ActivityList {
   private readonly formatter = new Intl.DateTimeFormat('pl-PL', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
   });
-  readonly filters = signal<ActivityFilters>({ kind: '', status: '', dueDay: '' });
+  readonly filters = signal<ActivityFilters>({ kind: '', status: '', dueDay: '', search: '' });
+  protected readonly draft = signal('');
+  protected readonly limit = 200;
   protected readonly invalidDay = signal(false);
   private request?: AbortController;
   private current = 1;
@@ -160,6 +181,17 @@ export class ActivityList {
 
   protected due(date: string) {
     return this.formatter.format(new Date(date));
+  }
+
+  protected applySearch(value: string) {
+    if (this.pending() || value.length > this.limit || this.customer() !== null) return;
+    this.setSearch(value.trim());
+    void this.load(1);
+  }
+
+  private setSearch(search: string) {
+    this.draft.set(search);
+    this.filters.update(filters => ({ ...filters, search }));
   }
 
   protected filter(kind: string, status: string) {
@@ -196,6 +228,7 @@ export class ActivityList {
       if (response.status === 403) {
         request.abort();
         this.detail.set(null);
+        this.setSearch('');
         this.page.set('denied');
         return;
       }
@@ -268,6 +301,7 @@ export class ActivityList {
         ? await this.session.allActivities(page, this.filters(), request.signal)
         : await this.session.activities(customer.id, page, kind, status, request.signal);
       if (request.signal.aborted) return;
+      if (result === 'denied') this.setSearch('');
       this.page.set(result);
       if (customer === null && result && result !== 'denied' && result.items.some(taskAction)) {
         const allowed = await this.session.grantedTaskActions(request.signal).catch(() => []);

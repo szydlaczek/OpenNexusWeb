@@ -77,6 +77,8 @@ async function validationError(response: Response) {
              (filters().status && filters().status !== activity.status) ||
              (filters().dueDay && (!activity.dueAt || activity.dueAt.slice(0, 10) > filters().dueDay))) {
           Wybrane filtry ukrywają nową aktywność.
+        } @else if (filters().search) {
+          Fraza wyszukiwania może ukrywać nową aktywność.
         } @else {
           Może być na innej stronie listy.
         }
