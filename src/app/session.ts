@@ -288,14 +288,40 @@ export class Session {
     return this.request('/api/activities/' + id, signal);
   }
 
-  async grantedTaskActions(signal: AbortSignal): Promise<TaskAction[]> {
+  updateActivity(id: string, { subject, description, dueAt, expectedVersion }: {
+    subject: string; description: string | null; dueAt: string | null; expectedVersion: number;
+  }, signal: AbortSignal) {
+    validateRecordId(id);
+    if (!Number.isSafeInteger(expectedVersion) || expectedVersion < 1) throw new Error('Invalid version');
+    return this.request('/api/activities/' + id + '/basic-details', signal, {
+      method: 'PUT', body: JSON.stringify({ subject, description, dueAt, expectedVersion }),
+    });
+  }
+
+  private async activityOperations(signal: AbortSignal) {
     const response = await this.request('/api/metadata/entities/activities.activity/operations', signal);
     if (response?.status !== 200) return [];
     const data = await response.json();
     if (data?.entityType !== 'activities.activity' || data.scope !== 'entity' || !Array.isArray(data.operations)) return [];
+    return data.operations;
+  }
+
+  async canEditActivity(status: ActivityStatus, signal: AbortSignal) {
+    const operations = await this.activityOperations(signal);
+    const matches = operations.filter((op: { key?: string }) => op?.key === 'update-basic-details');
+    const [op] = matches;
+    return matches.length === 1 && op.isGranted === true && op.httpMethod === 'PUT' &&
+      op.route === '/api/activities/{id}/basic-details' && op.expectedVersionLocation === 'body.expectedVersion' &&
+      Array.isArray(op.requiredPermissions) && op.requiredPermissions.length === 1 &&
+      op.requiredPermissions[0] === 'activities.update' && Array.isArray(op.allowedRecordStatuses) &&
+      op.allowedRecordStatuses.includes(status);
+  }
+
+  async grantedTaskActions(signal: AbortSignal): Promise<TaskAction[]> {
+    const operations = await this.activityOperations(signal);
     return actions.filter(action => {
       const { from, to } = taskActions[action];
-      const matches = data.operations.filter((op: { key?: string }) => op?.key === action);
+      const matches = operations.filter((op: { key?: string }) => op?.key === action);
       if (matches.length !== 1) return false;
       const op = matches[0];
       const only = (values: unknown, key: string) => Array.isArray(values) && values.length === 1 && values[0] === key;

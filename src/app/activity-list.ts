@@ -2,18 +2,16 @@ import { Component, DestroyRef, inject, input, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
 import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, taskAction, TaskAction, Session, validRecordId, validUtcDay } from './session';
+import { ActivityEdit } from './activity-edit';
 
-interface ActivityDetail {
-  subject: string;
-  kind: ActivityKind;
-  status: ActivityStatus;
+interface ActivityDetail extends ActivityRow {
   description: string | null;
   dates: { label: string; value: string }[];
 }
 
 @Component({
   selector: 'app-activity-list',
-  imports: [AvButton, AvMessage],
+  imports: [AvButton, AvMessage, ActivityEdit],
   styleUrl: './customers.scss',
   styles: ':host { width: 100%; } .filters[hidden] { display: none; } .description { white-space: pre-wrap; }',
   template: `
@@ -66,13 +64,17 @@ interface ActivityDetail {
       </div>
       @let result = page();
       @if (detail(); as view) {
-        <button avButton variant="secondary" (click)="load()">Wróć do aktywności</button>
+        <button avButton variant="secondary" [disabled]="editingSave()" (click)="load()">Wróć do aktywności</button>
+        @if (saved()) { <p role="status">Zapisano zmiany aktywności.</p> }
         @if (view.record; as record) {
           <h2>{{ record.subject }}</h2>
           <p>{{ kinds[record.kind] }} · {{ statuses[record.status] }}</p>
           <p class="description">{{ record.description || 'Brak opisu.' }}</p>
           @for (date of record.dates; track date.label) {
             <p>{{ date.label }}: <time [attr.datetime]="date.value">{{ due(date.value) }} UTC</time></p>
+          }
+          @if (view.editable) {
+            <app-activity-edit [record]="record" [(saving)]="editingSave" (reload)="read(record.id, $event)" />
           }
         } @else if (view.error) {
           <p role="alert">{{ view.error }}</p>
@@ -147,7 +149,9 @@ export class ActivityList {
   readonly customer = input.required<{ id: string } | null>();
   readonly creating = input(false);
   readonly pending = signal<TaskAction | null>(null);
-  readonly detail = signal<{ record?: ActivityDetail; error?: string } | null>(null);
+  protected readonly editingSave = signal(false);
+  protected readonly saved = signal(false);
+  readonly detail = signal<{ editable?: boolean; record?: ActivityDetail; error?: string } | null>(null);
   protected readonly validRecordId = validRecordId;
   protected readonly allowed = signal<TaskAction[]>([]);
   protected readonly success = signal<TaskAction | null>(null);
@@ -218,6 +222,12 @@ export class ActivityList {
     if (this.customer() !== null || this.creating() || this.pending() || !validRecordId(row.id) ||
         !page || typeof page === 'string' || !page.items.includes(row) ||
         this.session.identityRevision() !== this.revision || this.session.state() !== 'authenticated') return;
+    await this.read(row.id, false);
+  }
+
+  protected async read(id: string, saved: boolean) {
+    if (this.session.identityRevision() !== this.revision || this.session.state() !== 'authenticated') return;
+    this.saved.set(saved);
     this.request?.abort();
     const request = this.request = new AbortController();
     this.allowed.set([]);
@@ -225,7 +235,7 @@ export class ActivityList {
     this.page.set(null);
     this.detail.set({});
     try {
-      const response = await this.session.activity(row.id, request.signal);
+      const response = await this.session.activity(id, request.signal);
       if (!response || request.signal.aborted) return;
       if (response.status === 403) {
         request.abort();
@@ -238,7 +248,7 @@ export class ActivityList {
       if (response.status !== 200) throw new Error();
       const data = await response.json();
       if (request.signal.aborted) return;
-      if (data.id !== row.id) return this.detail.set({ error: 'Aktywność jest niedostępna.' });
+      if (data.id !== id) return this.detail.set({ error: 'Aktywność jest niedostępna.' });
       const { subject, kind, status, description } = data;
       if (typeof subject !== 'string' || !subject.trim() || !this.kindKeys.includes(kind) ||
           !this.statusKeys.includes(status) || (description != null && typeof description !== 'string')) throw new Error();
@@ -251,7 +261,13 @@ export class ActivityList {
         if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) throw new Error();
         dates.push({ label, value });
       }
-      this.detail.set({ record: { subject, kind, status, description, dates } });
+      const { version, dueAt } = data;
+      const record = { id, version, dueAt, subject, kind, status, description, dates };
+      this.detail.set({ record });
+      if (!Number.isSafeInteger(version) || version < 1 || description === undefined || dueAt === undefined ||
+          (dueAt !== null && !/(Z|[+-]\d{2}:\d{2})$/.test(dueAt))) return;
+      const editable = await this.session.canEditActivity(status, request.signal).catch(() => false);
+      if (!request.signal.aborted && editable) this.detail.set({ record, editable: true });
     } catch {
       if (!request.signal.aborted) this.detail.set({ error: 'Nie udało się pobrać szczegółów aktywności.' });
     }
@@ -287,7 +303,7 @@ export class ActivityList {
   }
 
   async load(page = this.current, success: TaskAction | null = null) {
-    if (this.pending()) return;
+    if (this.pending() || this.editingSave()) return;
     this.detail.set(null);
     this.success.set(success);
     this.allowed.set([]);

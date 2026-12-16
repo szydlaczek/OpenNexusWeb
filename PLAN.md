@@ -96,9 +96,13 @@ Offer **Otwórz ponownie** only for completed tasks with a granted `reopen` oper
 
 Apply or clear a literal subject or description fragment on page one. Keep the other filters and retain the applied search through detail navigation and updates. Check [matching and isolation](dev/README.md#activities-directory) with only `activities.read`.
 
-### WEB-23 — Send activity search terms in JSON (In review)
+### WEB-23 — Send activity search terms in JSON (Done, [PR #28](https://github.com/szydlaczek/OpenNexusWeb/pull/28))
 
 Use `POST /api/activities/search` for a submitted term, including on refresh and return from details. Keep GET for lists without a term. Verify [request contents and error handling](dev/README.md#activities-directory) without falling back to a URL query.
+
+### WEB-24 — Edit activity basics in global details (In review)
+
+Edit subject, description and due time through the granted versioned basic-details operation. Preserve untouched timestamps and require explicit reload after conflicts. Verify [editing and return](dev/README.md#activity-details) without customer access.
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 

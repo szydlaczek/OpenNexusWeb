@@ -85,6 +85,7 @@ async function check(browser, scenario) {
     assert.ok(documentSpec.paths['/api/search'].post);
     assert.ok(documentSpec.paths['/api/activities/{id}/complete'].post.responses['409']);
     assert.ok(documentSpec.paths['/api/activities/{id}/reopen'].post.responses['409']);
+    assert.ok(documentSpec.paths['/api/activities/{id}/basic-details'].put.responses['409']);
     const edit = documentSpec.paths['/api/contacts/{id}/basic-details'].put;
     assert.ok(edit.responses['409']);
     const ref = edit.requestBody.content['application/json'].schema.$ref;
@@ -397,8 +398,13 @@ async function check(browser, scenario) {
     const completions = [];
     const reopens = [];
     const operations = base + '/api/metadata/entities/activities.activity/operations';
+    const activityPuts = [];
     const detailReads = [];
     const checkActivityRequest = r => {
+      if (r.method() === 'PUT' && r.url().startsWith(endpoint + '/')) {
+        activityPuts.push(r.url());
+        return;
+      }
       if (r.url() === searchEndpoint && r.method() === 'POST') return;
       if (r.method() === 'GET' && new URL(r.url()).pathname === '/api/activities') {
         listGets++;
@@ -700,6 +706,74 @@ async function check(browser, scenario) {
     assert.deepEqual(reopens, [[reopenUrl(other.id), staleVersion],
       [reopenUrl(finished.id), { expectedVersion: finished.version }], [reopenUrl(other.id), staleVersion]]);
     console.log('Reopen once without customer access, preserved description and deadline, cleared stamp, revoked 403 and stale 409 passed');
+
+    const target = throughDay[1];
+    const readUrl = endpoint + '/' + target.id;
+    const putUrl = readUrl + '/basic-details';
+    const editActivity = () => click('Edytuj aktywność');
+    const editor = page.locator('app-activity-edit');
+    const title = editor.getByLabel('Temat (wymagany)');
+    const saveChanges = editor.getByRole('button', { name: 'Zapisz zmiany' });
+    async function editRequest(status, expected) {
+      const [response] = await Promise.all([
+        page.waitForResponse(putUrl), saveChanges.evaluate(b => { b.click(); b.click(); }),
+      ]);
+      assert.equal(response.status(), status);
+      assert.deepEqual(response.request().postDataJSON(), expected);
+    }
+    async function readAfter(action) {
+      const [response] = await Promise.all([page.waitForResponse(readUrl), action()]);
+      assert.equal(response.status(), 200);
+      const data = await response.json();
+      assert.equal(data.id, target.id);
+      assert.equal(data.customerId, demo.id);
+      assert.equal(data.status, 'Planned');
+      assert.equal(data.kind, 'Task');
+      assert.deepEqual(data.customFields, { marker: 'retain' });
+      await page.getByRole('heading', { name: data.subject, exact: true }).waitFor();
+      assert.ok(!(await page.locator('main').innerText()).includes('retain'));
+      return data;
+    }
+    const before = await readAfter(() => openActivity(target));
+    assert.match(before.dueAt, /59[.]999999/);
+    assert.equal(before.description, 'Preserved text');
+    await editActivity();
+    const renamed = { subject: 'Edited task', description: before.description, dueAt: before.dueAt,
+      expectedVersion: before.version };
+    await title.fill(renamed.subject);
+    grant('activities-only');
+    await editRequest(403, renamed);
+    await visible('Brak uprawnień do edycji aktywności');
+    assert.equal(await title.inputValue(), renamed.subject);
+    grant('activities-completer');
+    const after = await readAfter(() => editRequest(200, renamed));
+    assert.equal(after.subject, renamed.subject);
+    assert.equal(after.description, before.description);
+    assert.equal(after.dueAt, before.dueAt);
+    await editActivity();
+    await title.fill('Stale draft');
+    const concurrentEdit = { ...renamed, expectedVersion: after.version };
+    const rival = await page.request.put(putUrl, { ...local, data: concurrentEdit });
+    assert.equal(rival.status(), 200);
+    await editRequest(409, { ...concurrentEdit, subject: 'Stale draft' });
+    await visible('Konflikt wersji');
+    assert.equal(await title.inputValue(), 'Stale draft');
+    assert.equal(await saveChanges.count(), 0);
+    const fresh = await readAfter(() => click('Odrzuć szkic i odśwież'));
+    assert.equal(fresh.subject, renamed.subject);
+    await editActivity();
+    await title.fill(before.subject);
+    await editor.locator('textarea').fill('');
+    await editor.locator('input[type=datetime-local]').fill('2030-01-02T14:15');
+    const revised = { subject: before.subject, description: null, dueAt: '2030-01-02T13:15:00.000Z',
+      expectedVersion: fresh.version };
+    const finalEdit = await readAfter(() => editRequest(200, revised));
+    assert.equal(finalEdit.description, null);
+    assert.equal(Date.parse(finalEdit.dueAt), Date.parse(revised.dueAt));
+    assert.deepEqual(activityPuts, Array(4).fill(putUrl));
+    await activities(backToActivities, null, 1, { ...planned, ...throughJanuary }, 22,
+      [task.subject, other.subject, ...first.slice(0, 18)]);
+    console.log('Activity basic details: precise deadline, linked data, custom field, 403, 409, explicit reload and clear passed');
     grant('deny');
     const [revoked] = await Promise.all([
       page.waitForResponse(r => r.url().startsWith(endpoint + '?')), click('Odśwież'),
