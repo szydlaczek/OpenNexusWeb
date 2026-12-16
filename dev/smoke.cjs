@@ -72,6 +72,18 @@ async function check(browser, scenario) {
 
   if (!expiry) await checkMembership(page, response, owner);
   if (owner) {
+    const docs = await page.context().newPage();
+    const [spec] = await Promise.all([
+      docs.waitForResponse('http://127.0.0.1:5080/openapi/v1.json'),
+      docs.goto('http://127.0.0.1:5080/swagger'),
+    ]);
+    assert.equal(spec.status(), 200);
+    assert.ok(!(await spec.request().headerValue('authorization')));
+    assert.ok((await spec.json()).paths['/api/search'].post);
+    await docs.locator('.opblock-post .opblock-summary-path').filter({ hasText: '/api/search' }).first().waitFor();
+    await docs.close();
+    console.log('Swagger UI rendered POST /api/search from anonymous OpenAPI 200 alongside Owner on the same stack');
+
     await click('Edytuj Demo Web');
     await page.getByRole('button', { name: 'Zapisz', exact: true }).waitFor();
     await click('Anuluj');
