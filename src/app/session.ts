@@ -20,7 +20,7 @@ export interface CustomerInput {
 
 const customersPath = '/api/customers';
 
-function validRecordId(id: string) {
+export function validRecordId(id: string) {
   return typeof id === 'string' && id !== '00000000-0000-0000-0000-000000000000' &&
       /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id);
 }
@@ -273,6 +273,11 @@ export class Session {
 
   async contacts(customerId: string, page: number, signal: AbortSignal) {
     return this.customerList<ContactPage>('/api/contacts', customerId, page, signal);
+  }
+
+  activity(id: string, signal: AbortSignal) {
+    validateRecordId(id);
+    return this.request('/api/activities/' + id, signal);
   }
 
   async canCompleteTasks(signal: AbortSignal): Promise<boolean> {

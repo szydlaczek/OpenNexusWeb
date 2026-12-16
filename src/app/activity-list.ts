@@ -1,16 +1,24 @@
 import { Component, DestroyRef, inject, input, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
-import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, openTask, Session, validUtcDay } from './session';
+import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, openTask, Session, validRecordId, validUtcDay } from './session';
+
+interface ActivityDetail {
+  subject: string;
+  kind: ActivityKind;
+  status: ActivityStatus;
+  description: string | null;
+  dates: { label: string; value: string }[];
+}
 
 @Component({
   selector: 'app-activity-list',
   imports: [AvButton, AvMessage],
   styleUrl: './customers.scss',
-  styles: ':host { width: 100%; }',
+  styles: ':host { width: 100%; } .filters[hidden] { display: none; } .description { white-space: pre-wrap; }',
   template: `
     <section>
-      <div class="filters">
+      <div class="filters" [hidden]="!!detail()">
         <label>Rodzaj
           <select [disabled]="completing()" #kind (change)="filter(kind.value, status.value)">
             <option value="">Wszystkie</option>
@@ -36,12 +44,29 @@ import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityS
         @else if (completed()) { Oznaczono zadanie jako ukończone. }
       </div>
       @let result = page();
-      @if (invalidDay()) {
+      @if (detail(); as view) {
+        <button avButton variant="secondary" (click)="load()">Wróć do aktywności</button>
+        @if (view.record; as record) {
+          <h2>{{ record.subject }}</h2>
+          <p>{{ kinds[record.kind] }} · {{ statuses[record.status] }}</p>
+          <p class="description">{{ record.description || 'Brak opisu.' }}</p>
+          @for (date of record.dates; track date.label) {
+            <p>{{ date.label }}: <time [attr.datetime]="date.value">{{ due(date.value) }} UTC</time></p>
+          }
+        } @else if (view.error) {
+          <p role="alert">{{ view.error }}</p>
+        } @else {
+          <p role="status">Pobieranie szczegółów aktywności…</p>
+        }
+      } @else if (invalidDay()) {
         <p role="alert">Podaj poprawną datę lub wyczyść pole terminu.</p>
       } @else if (result === null) {
         <p role="status">Pobieranie aktywności…</p>
       } @else if (result === 'denied') {
         <av-message severity="warn" text="Brak uprawnień do odczytu aktywności." />
+        @if (customer() === null) {
+          <button avButton (click)="load()">Odśwież</button>
+        }
       } @else if (result === 'review') {
         <p role="alert">{{ warning() }} Odśwież listę i sprawdź aktualny stan zadania.</p>
         <button avButton (click)="load()">Odśwież</button>
@@ -68,6 +93,10 @@ import { ActivityFilters, ActivityKind, ActivityListPage, ActivityRow, ActivityS
                   }
                 </div>
                 <span>{{ statuses[activity.status] }}</span>
+                @if (customer() === null && validRecordId(activity.id)) {
+                  <button avButton variant="secondary" [disabled]="completing() || creating()"
+                    [attr.aria-label]="'Otwórz aktywność ' + activity.subject" (click)="open(activity)">Otwórz</button>
+                }
                 @if (allowed() && openTask(activity)) {
                   <button avButton variant="secondary" [disabled]="completing() || creating()"
                     [attr.aria-label]="'Oznacz jako ukończone: ' + activity.subject"
@@ -94,6 +123,8 @@ export class ActivityList {
   readonly customer = input.required<{ id: string } | null>();
   readonly creating = input(false);
   readonly completing = signal(false);
+  readonly detail = signal<{ record?: ActivityDetail; error?: string } | null>(null);
+  protected readonly validRecordId = validRecordId;
   protected readonly openTask = openTask;
   protected readonly allowed = signal(false);
   protected readonly completed = signal(false);
@@ -146,6 +177,49 @@ export class ActivityList {
     return Math.ceil(result.totalCount / result.pageSize);
   }
 
+  protected async open(row: ActivityRow) {
+    const page = this.page();
+    if (this.customer() !== null || this.creating() || this.completing() || !validRecordId(row.id) ||
+        !page || typeof page === 'string' || !page.items.includes(row) ||
+        this.session.identityRevision() !== this.revision || this.session.state() !== 'authenticated') return;
+    this.request?.abort();
+    const request = this.request = new AbortController();
+    this.allowed.set(false);
+    this.completed.set(false);
+    this.page.set(null);
+    this.detail.set({});
+    try {
+      const response = await this.session.activity(row.id, request.signal);
+      if (!response || request.signal.aborted) return;
+      if (response.status === 403) {
+        request.abort();
+        this.detail.set(null);
+        this.page.set('denied');
+        return;
+      }
+      if (response.status === 404) return this.detail.set({ error: 'Aktywność jest niedostępna.' });
+      if (response.status !== 200) throw new Error();
+      const data = await response.json();
+      if (request.signal.aborted) return;
+      if (data.id !== row.id) return this.detail.set({ error: 'Aktywność jest niedostępna.' });
+      const { subject, kind, status, description } = data;
+      if (typeof subject !== 'string' || !subject.trim() || !this.kindKeys.includes(kind) ||
+          !this.statusKeys.includes(status) || (description != null && typeof description !== 'string')) throw new Error();
+      const dates = [];
+      for (const [field, label] of Object.entries({
+        dueAt: 'Termin', startsAt: 'Początek', endsAt: 'Koniec', completedAt: 'Ukończono',
+      })) {
+        const value = data[field];
+        if (value == null) continue;
+        if (typeof value !== 'string' || !Number.isFinite(Date.parse(value))) throw new Error();
+        dates.push({ label, value });
+      }
+      this.detail.set({ record: { subject, kind, status, description, dates } });
+    } catch {
+      if (!request.signal.aborted) this.detail.set({ error: 'Nie udało się pobrać szczegółów aktywności.' });
+    }
+  }
+
   protected async complete(row: ActivityRow) {
     const page = this.page();
     const request = this.request;
@@ -171,6 +245,7 @@ export class ActivityList {
 
   async load(page = this.current, completed = false) {
     if (this.completing()) return;
+    this.detail.set(null);
     this.completed.set(completed);
     this.allowed.set(false);
     this.request?.abort();

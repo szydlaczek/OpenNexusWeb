@@ -137,6 +137,8 @@ describe('Activities directory', () => {
       request.mockReturnValueOnce(new Promise<Response>(done => { finish = done; })).mockResolvedValueOnce(empty());
       click(action);
       await visible('Oznaczanie zadania');
+      click('Otwórz');
+      expect(request).toHaveBeenCalledTimes(3);
       client.tokenParsed.tenant_id = 'second';
       client.onAuthRefreshSuccess();
       await visible('Brak aktywności');
@@ -155,6 +157,102 @@ describe('Activities directory', () => {
   }
 
   const day = 'input[type=date]';
+  describe('Activity detail', () => {
+    const note = { ...row, id, kind: 'Note', subject: 'Plan' };
+    const notes = (page = 1) => Response.json({ items: [note], page, pageSize: 20, totalCount: 21 });
+    const description = '<img src="private" onerror="alert(1)">\nDrugi wiersz';
+    const detail = () => Response.json({
+      ...note, description, customerId: 'hidden-link', contactId: 'hidden-target', customFields: { secret: 'hidden-field' },
+      startsAt: '2030-01-01T10:00:00Z', endsAt: '2030-01-01T10:30:00Z', completedAt: null,
+    });
+
+    async function start() {
+      request.mockResolvedValueOnce(notes());
+      render();
+      await visible('Plan');
+    }
+
+    it('reads plain text by ID and reloads page two with all filters intact', async () => {
+      await start();
+      request.mockResolvedValueOnce(notes()).mockResolvedValueOnce(notes()).mockResolvedValueOnce(notes())
+        .mockResolvedValueOnce(notes(2)).mockResolvedValueOnce(detail()).mockResolvedValueOnce(notes(2));
+      select(0, 'Note');
+      select(1, 'Planned');
+      type(day, '2030-01-02');
+      await visible('Strona 1');
+      click('Następna');
+      await visible('Strona 2');
+      click('Otwórz');
+      await visible(description);
+      expect(root.querySelector('img, a, li')).toBeNull();
+      expect(root.textContent).not.toContain('hidden-');
+      expect(root.querySelector('h2')?.textContent).toBe('Plan');
+      expect(root.querySelectorAll('time')).toHaveLength(3);
+      expect(root.textContent).toContain('23:15 UTC');
+      expect(request.mock.calls[5][0]).toBe('http://127.0.0.1:4200/api/activities/' + id);
+      click('Wróć do aktywności');
+      await visible('Strona 2');
+      expect(root.textContent).not.toContain(description);
+      expect(request.mock.calls[6][0]).toBe(request.mock.calls[4][0]);
+      expect(Object.fromEntries(new URL(request.mock.calls[6][0]).searchParams)).toEqual({
+        page: '2', pageSize: '20', kind: 'Note', status: 'Planned', dueBefore: '2030-01-02T23:59:59.999999Z',
+      });
+      expect(request).toHaveBeenCalledTimes(7);
+    });
+
+    it('does not open malformed IDs or send them to the API', async () => {
+      request.mockResolvedValueOnce(page());
+      render();
+      await visible('Telefon');
+      expect(root.textContent).not.toContain('Otwórz');
+      expect(() => TestBed.inject(Session).activity('../customers', new AbortController().signal)).toThrow();
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([[401, 'Sesja wygasła'], [403, 'Brak uprawnień'], [404, 'Aktywność jest niedostępna'],
+      [200, 'Aktywność jest niedostępna']] as const)('clears the list without fallback on %i or mismatched ID', async (status, text) => {
+        await start();
+        request.mockResolvedValueOnce(Response.json({ ...note, id: 'other', description }, { status }));
+        click('Otwórz');
+        await visible(text);
+        expect(root.querySelector('li, h2')).toBeNull();
+        expect(root.textContent).not.toContain(description);
+        expect(request).toHaveBeenCalledTimes(2);
+      });
+
+    it.each(['back', 'identity'])('discards late JSON after %s', async action => {
+      await start();
+      let finish!: (result: unknown) => void;
+      const json = vi.fn(() => new Promise(done => { finish = done; }));
+      request.mockResolvedValueOnce({ status: 200, json }).mockResolvedValueOnce(empty());
+      click('Otwórz');
+      await vi.waitFor(() => expect(json).toHaveBeenCalled());
+      if (action === 'back') click('Wróć do aktywności');
+      else {
+        client.tokenParsed.tenant_id = 'second';
+        client.onAuthRefreshSuccess();
+      }
+      await visible('Brak aktywności');
+      expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+      finish(await detail().json());
+      await new Promise(done => setTimeout(done, 0));
+      expect(root.textContent).not.toContain(description);
+      expect(root.querySelector('h2')).toBeNull();
+    });
+
+    it('blocks opening while creating an activity', async () => {
+      await start();
+      click('Dodaj aktywność');
+      await visible('Zapisz aktywność');
+      type('form input', 'Szkic');
+      request.mockReturnValueOnce(new Promise(() => {}));
+      click('Zapisz aktywność');
+      await visible('Zapisywanie');
+      click('Otwórz');
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+  });
+
   it('validates calendar dates without normalizing impossible days', () => {
     expect(validUtcDay('2024-02-29')).toBe(true);
     for (const value of ['0000-01-01', '2025-02-29', '2024-04-31', '2023-13-01', '2024-01-01T00:00Z']) {

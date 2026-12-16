@@ -376,7 +376,12 @@ async function check(browser, scenario) {
     const standalonePosts = [];
     const completions = [];
     const operations = base + '/api/metadata/entities/activities.activity/operations';
+    const detailReads = [];
     const checkActivityRequest = r => {
+      if (r.method() === 'GET' && r.url().startsWith(endpoint + '/')) {
+        detailReads.push(r.url());
+        return;
+      }
       if (r.url() === operations && r.method() === 'GET') return;
       if (r.url().startsWith(endpoint + '/') && r.url().endsWith('/complete') && r.method() === 'POST') {
         completions.push([r.url(), r.postDataJSON()]);
@@ -394,12 +399,49 @@ async function check(browser, scenario) {
     assert.equal(page.url(), base + '/activities');
     await visible('10:30 UTC');
     assert.equal(await page.getByRole('button', { name: 'Dodaj aktywność' }).count(), 1);
-    await activities(() => click('Następna'), null, 2, {}, 24, ['Task 21', 'Direct note', 'Contact only', 'Second call']);
+    const secondPage = ['Task 21', 'Direct note', 'Contact only', 'Second call'];
+    const rowsOnTwo = await activities(() => click('Następna'), null, 2, {}, 24, secondPage);
+    async function openActivity(row, status = 200) {
+      const url = endpoint + '/' + row.id;
+      const [read] = await Promise.all([
+        page.waitForResponse(r => r.url() === url && r.request().method() === 'GET'),
+        click('Otwórz aktywność ' + row.subject),
+      ]);
+      assert.equal(read.status(), status);
+      assert.equal(page.url(), base + '/activities');
+      assert.equal(await page.locator('li').count(), 0);
+      if (status === 200) {
+        await page.getByRole('heading', { name: row.subject, exact: true }).waitFor();
+        assert.equal(await page.locator('main a, main img, main form').count(), 0);
+        assert.equal(await page.getByRole('button', { name: 'Dodaj aktywność' }).count(), 0);
+        for (const id of [row.customerId, row.contactId, row.id]) {
+          if (id) assert.ok(!(await page.locator('main').innerText()).includes(id));
+        }
+      }
+    }
+    const backToActivities = () => click('Wróć do aktywności');
+    await openActivity(rowsOnTwo[1]);
+    await visible('Pierwszy wiersz');
+    assert.equal(await page.locator('main .description').textContent(), 'Pierwszy wiersz\n<b>Drugi wiersz</b>');
+    assert.equal(await page.locator('main b').count(), 0);
+    await activities(backToActivities, null, 2, {}, 24, secondPage);
+    const foreignActivity = readFileSync(state + '/foreign-activity', 'utf8');
+    const foreignRead = await page.request.get(endpoint + '/' + foreignActivity, {
+      headers: { Authorization: await list.request().headerValue('authorization') }, maxRedirects: 0,
+    });
+    assert.equal(foreignRead.status(), 404);
     const dueDay = page.getByLabel('Termin do (UTC)', { exact: true });
     const cutoff = { dueBefore: '2030-01-02T23:59:59.999999Z' };
     const throughDay = await activities(() => dueDay.fill('2030-01-02'), null, 1, cutoff, 2, first.slice(0, 2));
     assert.match(throughDay[1].dueAt, /^2030-01-02T23:59:59[.]999999/);
     await activities(() => select('Status', 'Planned'), null, 1, { ...cutoff, status: 'Planned' }, 2, first.slice(0, 2));
+    const taskFilters = { ...cutoff, status: 'Planned', kind: 'Task' };
+    await activities(() => select('Rodzaj', 'Task'), null, 1, taskFilters, 2, first.slice(0, 2));
+    await openActivity(throughDay[0]);
+    await visible('10:30 UTC');
+    await activities(backToActivities, null, 1, taskFilters, 2, first.slice(0, 2));
+    assert.equal(await dueDay.inputValue(), '2030-01-02');
+    await activities(() => select('Rodzaj', ''), null, 1, { ...cutoff, status: 'Planned' }, 2, first.slice(0, 2));
     await activities(() => select('Status', 'InProgress'), null, 1, { ...cutoff, status: 'InProgress' }, 0, []);
     await activities(() => dueDay.fill(''), null, 1, { status: 'InProgress' }, 2, ['Task 21', 'Direct note']);
     await activities(() => select('Status', ''), null, 1, {}, 24, first);
@@ -412,6 +454,14 @@ async function check(browser, scenario) {
       { kind: 'Meeting', status: 'InProgress' }, 0, []);
     await activities(() => select('Rodzaj', 'Note'), null, 1,
       { kind: 'Note', status: 'InProgress' }, 1, ['Direct note']);
+    grant('deny');
+    await openActivity(rowsOnTwo[1], 403);
+    await visible('Brak uprawnień do odczytu aktywności');
+    assert.equal(await page.locator('main h2, main .description, main li').count(), 0);
+    grant('activities-only');
+    await activities(() => click('Odśwież'), null, 1, { kind: 'Note', status: 'InProgress' }, 1, ['Direct note']);
+    assert.deepEqual(detailReads, [rowsOnTwo[1], throughDay[0], rowsOnTwo[1]].map(row => endpoint + '/' + row.id));
+    console.log('Activities-only detail, plain text, page two, three filters, foreign 404 and revoked 403 passed');
     const standalone = { subject: 'Standalone note', kind: 'Note', status: 'Planned', description: null,
       dueAt: '2024-07-01T10:30:00.000Z' };
     const note = page.getByLabel('Temat (wymagany)');
@@ -550,6 +600,7 @@ async function check(browser, scenario) {
 
     await activities(() => click('Aktywności klienta Demo Web'), demo, 1, {}, 22, first);
     assert.equal(await dueDay.count(), 0);
+    assert.equal(await page.getByRole('button', { name: /^Otwórz aktywność/ }).count(), 0);
     await visible('10:30 UTC');
     await activities(() => click('Następna'), demo, 2, {}, 22, ['Task 21', 'Direct note']);
     assert.equal(await page.locator('time').count(), 1);

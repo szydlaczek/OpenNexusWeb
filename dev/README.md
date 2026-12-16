@@ -77,6 +77,10 @@ Choose **Dodaj aktywność** here for a standalone note or task. The [API refere
 
 **Termin do (UTC)** applies only to the global directory. The [API comparison](https://github.com/szydlaczek/OpenNexusApi/blob/151544c12212954f36a40d2104cf5f640dd89f6f/api/src/Modules/Activities/Features/ActivityRequests.cs#L117) includes deadlines through `23:59:59.999999Z` on the chosen day and excludes undated records. Clearing the date removes `dueBefore` while preserving kind and status. The Warsaw Chrome smoke selects 2030-01-02 from page two and checks the last microsecond of that date, midnight on January 3 and the return of an undated note after clearing the date.
 
+## Activity details
+
+Choose **Otwórz** on a global activity row to read the description and available dates in UTC. **Wróć do aktywności** reloads the current page with the same filters. The disposable smoke opens a note on page two with only `activities.read`, checks literal markup and line breaks, and opens a task with all three filters set. A direct request for the other tenant's fixture returns 404. Revoking the read permission before opening a note clears the list and shows a permission warning. Details never fetch customers or contacts.
+
 ## Task completion
 
 In the global **Aktywności** list, **Oznacz jako ukończone** is available for planned or in-progress tasks with a valid ID and version when the metadata endpoint grants the dedicated operation. The API checks `activities.update` again. Success refreshes the same filtered page. After conflict or uncertain delivery, choose **Odśwież** and review the state before deciding whether to try again.
