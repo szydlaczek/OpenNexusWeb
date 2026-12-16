@@ -860,6 +860,7 @@ async function check(browser, scenario) {
     assert.equal(writes.length, 1);
     console.log('Single POST, 201 Location, Warsaw to UTC and filtered refresh passed at 320px');
 
+    grant('contact-activity-fixture');
     grant('required-activity-field');
     await click('Dodaj aktywność');
     await subject.fill('Note draft');
@@ -1095,6 +1096,7 @@ async function check(browser, scenario) {
     console.log('Contact detail without customer access and same-session revocation passed');
 
     grant('contacts-only');
+    const activityReads = [];
     const unexpected = [];
     const posts = [];
     const puts = [];
@@ -1102,6 +1104,8 @@ async function check(browser, scenario) {
       const path = new URL(r.url()).pathname;
       if (r.url() === base + '/api/contacts' && r.method() === 'POST') {
         posts.push(r.postDataJSON());
+      } else if (path === '/api/activities' && r.method() === 'GET') {
+        activityReads.push(new URL(r.url()).searchParams.get('contactId'));
       } else if (r.method() === 'PUT') {
         puts.push(r.url());
       } else if (r.method() === 'GET' && path === '/api/metadata/entities/contacts.contact/operations') {
@@ -1139,6 +1143,7 @@ async function check(browser, scenario) {
     for (const name of ['Maria Zima', 'Iga Zwolna']) {
       const row = secondPage.find(item => item.firstName + ' ' + item.lastName === name);
       assert.equal(Boolean(row.customerId), name === 'Maria Zima');
+      if (name === 'Maria Zima') grant('contact-activities-reader');
       const [detail] = await Promise.all([
         page.waitForResponse(r => r.url() === base + '/api/contacts/' + row.id),
         click('Otwórz kontakt ' + name),
@@ -1147,8 +1152,56 @@ async function check(browser, scenario) {
       await visible('Kontakt — ' + name);
       await visible(row.email);
       assert.equal(await page.getByRole('button', { name: 'Edytuj kontakt' }).count(), row.customerId === null ? 1 : 0);
+      if (name === 'Maria Zima') {
+        const profile = await page.request.get('http://127.0.0.1:5080/api/me', {
+          headers: { Authorization: await detail.request().headerValue('authorization') }, maxRedirects: 0,
+        });
+        assert.deepEqual((await profile.json()).permissions.sort(), ['activities.read', 'contacts.read']);
+        assert.equal(activityReads.length, 0);
+        const expected = Array.from({ length: 20 }, (_, i) => 'Linked ' + String(i + 1).padStart(2, '0'));
+        async function linked(action, number, filters, total, subjects) {
+          const [response] = await Promise.all([
+            page.waitForResponse(r => r.url().startsWith(base + '/api/activities?')), action(),
+          ]);
+          assert.deepEqual(Object.fromEntries(new URL(response.url()).searchParams),
+            { contactId: row.id, page: String(number), pageSize: '20', ...filters });
+          if (response.status() === 403) {
+            assert.equal(total, null);
+            await visible('Brak uprawnień do odczytu aktywności');
+            assert.equal(await page.locator('main li').count(), 0);
+            return;
+          }
+          assert.equal(response.status(), 200);
+          const result = await response.json();
+          assert.equal(result.totalCount, total);
+          assert.ok(result.items.every(item => item.contactId === row.id && item.customerId === null));
+          await visible('Liczba aktywności: ' + total + ' · Strona ' + number);
+          assert.deepEqual(await page.locator('li strong').allTextContents(), subjects);
+          assert.equal(await page.locator('main li button, main form, app-activity-edit, app-activity-form').count(), 0);
+          const text = await page.locator('main').innerText();
+          for (const hidden of [row.id, row.customerId, 'Demo Web', 'Contact only', 'Foreign task', 'Direct note']) {
+            assert.ok(!text.includes(hidden));
+          }
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        }
+        const filter = (name, value) => page.getByRole('combobox', { name }).selectOption(value);
+        await linked(() => click('Aktywności kontaktu'), 1, {}, 21, expected);
+        await linked(() => click('Następna'), 2, {}, 21, ['Linked 21']);
+        await linked(() => filter('Rodzaj', 'Task'), 1, { kind: 'Task' }, 20, expected);
+        const criteria = { kind: 'Task', status: 'InProgress' };
+        await linked(() => filter('Status', 'InProgress'), 1, criteria, 1, ['Linked 01']);
+        grant('contacts-only');
+        await linked(() => click('Odśwież'), 1, criteria, null);
+        await visible('Kontakt — Maria Zima');
+        await click('Wróć do kontaktu');
+        await visible('Aktywności kontaktu');
+        assert.equal(await page.locator('app-activity-list').count(), 0);
+        assert.deepEqual(activityReads, Array(5).fill(row.id));
+        console.log('Contact activities with two read grants, isolated pages, filters, revoked 403 and preserved contact passed');
+      }
       await directory(() => click('Wróć do kontaktów'), 2);
     }
+    assert.equal(activityReads.length, 5);
     assert.equal(posts.length, 0);
     await click('Dodaj kontakt');
     await visible('bez przypisania do klienta');

@@ -69,6 +69,12 @@ Try changing just the first name. Reopen the contact and check the email, phone 
 
 On 409, the draft stays locked until **Wczytaj aktualną wersję** succeeds or the user cancels. Compare the draft before replacing it. Save again explicitly. The smoke checks a concurrent update, stored link and custom values, a denied Reader update and return to the original list page.
 
+## Contact activities
+
+In **Kontakty**, open a contact and choose **Aktywności kontaktu**. The button appears after the contact detail read succeeds. Only then can the user request [activities linked directly to that contact](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Activities/Features/ActivityRequests.cs#L157). The list is read-only. **Wróć do kontaktu** closes it and **Wróć do kontaktów** returns to the same directory page.
+
+The disposable Chrome smoke uses only `contacts.read` and `activities.read`. It checks two pages, kind and status filters and exclusion of unrelated records. Revoking only `activities.read` clears the rows and leaves the contact visible.
+
 ## Activities directory
 
 Choose **Aktywności** in the signed-in menu. The disposable `activities-only` fixture grants only `activities.read`. The smoke checks both pages, including a contact-only note, UTC deadlines, filter changes from page two, empty results and a 403 after revocation. No related records are fetched. Linked IDs, related names and custom fields are omitted from the display.

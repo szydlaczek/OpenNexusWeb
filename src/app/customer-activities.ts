@@ -13,7 +13,7 @@ import { ActivityList } from './activity-list';
       <button avButton variant="secondary" [disabled]="editor.saving()" (click)="closed.emit()">Wróć do klientów</button>
       <h2>Aktywności — {{ customer().name }}</h2>
       <app-activity-form #editor [customer]="customer()" [filters]="list.filters()" (created)="list.load(1)" />
-      <app-activity-list #list [customer]="customer()" />
+      <app-activity-list #list [scope]="{ type: 'customer', id: customer().id }" />
     </section>
   `,
 })

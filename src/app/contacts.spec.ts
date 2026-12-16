@@ -115,6 +115,76 @@ describe('Contacts directory', () => {
     await visible('Kontakt — Iga Test');
   }
 
+  describe('Contact activities', () => {
+    const row = { id: linkedId, contactId: contact.id, customerId: null, version: 1,
+      kind: 'Task', status: 'Planned', subject: 'Follow up', customFields: { marker: 'hidden' } };
+    const activities = (item: object) => Response.json({ page: 1, pageSize: 20, totalCount: 1, items: [item] });
+
+    it('requires a matching detail and valid contact ID before loading', async () => {
+      await expect(TestBed.inject(Session).contactActivities('', 1, '', '', new AbortController().signal)).rejects.toThrow();
+      request.mockResolvedValueOnce(list()).mockResolvedValueOnce(Response.json({ ...contact, id: linkedId }));
+      start();
+      await visible('Iga Test');
+      click('Otwórz');
+      await visible('Nie znaleziono rekordu');
+      expect(root.textContent).not.toContain('Aktywności kontaktu');
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+
+    it.each([{ contactId: undefined }, { contactId: linkedId }, { customerId: linkedId }])(
+      'rejects missing, wrong or ambiguous links without fallback %#', async link => {
+        await openDetail();
+        request.mockResolvedValueOnce(activities({ ...row, ...link }));
+        click('Aktywności kontaktu');
+        await visible('Nie udało się pobrać aktywności');
+        expect(root.textContent).not.toContain(row.subject);
+        expect(request).toHaveBeenCalledTimes(3);
+      });
+
+    it('loads on demand and clears only the activity list on 403', async () => {
+      await openDetail();
+      expect(request).toHaveBeenCalledTimes(2);
+      request.mockResolvedValueOnce(activities(row)).mockResolvedValueOnce(new Response(null, { status: 403 }));
+      click('Aktywności kontaktu');
+      await visible(row.subject);
+      expect(root.querySelector('li button, app-activity-edit, app-activity-form')).toBeNull();
+      expect(root.textContent).not.toMatch(/hidden|Edytuj/);
+      click('Odśwież');
+      await visible('Brak uprawnień do odczytu aktywności');
+      expect(root.textContent).toContain('Kontakt — Iga Test');
+      expect(root.textContent).not.toContain(row.subject);
+      expect(request.mock.calls.slice(2).map(([url]) => url)).toEqual(Array(2).fill(
+        'http://127.0.0.1:4200/api/activities?contactId=' + contact.id + '&page=1&pageSize=20'));
+      click('Wróć do kontaktu');
+      await visible('Edytuj kontakt');
+      expect(root.querySelector('app-activity-list')).toBeNull();
+    });
+
+    it.each(['back', 'tenant', '401'])('clears contact activities on %s', async reason => {
+      await openDetail();
+      let finish!: (response: Response) => void;
+      request.mockReturnValueOnce(new Promise<Response>(done => { finish = done; })).mockResolvedValueOnce(empty());
+      click('Aktywności kontaktu');
+      await visible('Pobieranie aktywności');
+      if (reason === 'back') {
+        click('Wróć do kontaktu');
+        await visible('Edytuj kontakt');
+      } else if (reason === 'tenant') {
+        client.tokenParsed.tenant_id = 'second';
+        client.onAuthRefreshSuccess();
+        await visible('W tej firmie nie ma jeszcze kontaktów');
+      } else {
+        finish(new Response(null, { status: 401 }));
+        await visible('Sesja wygasła');
+      }
+      expect(request.mock.calls[2][1].signal.aborted).toBe(true);
+      finish(activities(row));
+      await new Promise(resolve => setTimeout(resolve, 0));
+      expect(root.textContent).not.toContain(row.subject);
+      if (reason !== 'back') expect(root.textContent).not.toContain('Iga Test');
+    });
+  });
+
   it.each([undefined, linkedId])('keeps customerId %s in the detail read-only', async customerId => {
     await openDetail(contact, { ...contact, customerId });
     expect(root.textContent).not.toContain('Edytuj');
