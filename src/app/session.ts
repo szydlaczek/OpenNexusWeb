@@ -20,9 +20,13 @@ export interface CustomerInput {
 
 const customersPath = '/api/customers';
 
+function validRecordId(id: string) {
+  return typeof id === 'string' && id !== '00000000-0000-0000-0000-000000000000' &&
+      /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id);
+}
+
 function validateRecordId(id: string) {
-  if (typeof id !== 'string' || id === '00000000-0000-0000-0000-000000000000' ||
-      !/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/i.test(id)) throw new Error('Invalid record ID');
+  if (!validRecordId(id)) throw new Error('Invalid record ID');
 }
 
 function customerPath(id: string) {
@@ -52,12 +56,18 @@ export interface QuickActivity {
   dueAt: string | null;
 }
 
-interface ActivityRow {
+export interface ActivityRow {
+  version: number;
   id: string;
   subject: string;
   kind: ActivityKind;
   status: ActivityStatus;
   dueAt: string | null;
+}
+
+export function openTask(row: ActivityRow) {
+  return row.kind === 'Task' && (row.status === 'Planned' || row.status === 'InProgress') &&
+    validRecordId(row.id) && Number.isSafeInteger(row.version) && row.version > 0;
 }
 
 export type ActivityListPage = Page<ActivityRow>;
@@ -253,6 +263,37 @@ export class Session {
     return this.customerList<ContactPage>('/api/contacts', customerId, page, signal);
   }
 
+  async canCompleteTasks(signal: AbortSignal): Promise<boolean> {
+    const response = await this.request('/api/metadata/entities/activities.activity/operations', signal);
+    if (response?.status !== 200) return false;
+    const data = await response.json();
+    if (data?.entityType !== 'activities.activity' || data.scope !== 'entity' || !Array.isArray(data.operations)) return false;
+    const matches = data.operations.filter((op: { key?: string }) => op?.key === 'complete');
+    if (matches.length !== 1) return false;
+    const op = matches[0];
+    const only = (values: unknown, key: string) => Array.isArray(values) && values.length === 1 && values[0] === key;
+    return op.isGranted === true && op.httpMethod === 'POST' && op.route === '/api/activities/{id}/complete' &&
+      op.expectedVersionLocation === 'body.expectedVersion' && only(op.requiredPermissions, 'activities.update') &&
+      only(op.constraints, 'task-only') && Array.isArray(op.conditionalPermissions) && !op.conditionalPermissions.length &&
+      Array.isArray(op.allowedRecordStatuses) && op.allowedRecordStatuses.length === 2 &&
+      Array.isArray(op.transitions) && op.transitions.length === 2 &&
+      ['Planned', 'InProgress'].every(status => op.allowedRecordStatuses.includes(status) &&
+        op.transitions.some((t: { from: string; to: string }) => t?.from === status && t.to === 'Completed'));
+  }
+
+  async completeTask(row: ActivityRow, signal: AbortSignal) {
+    if (!openTask(row)) throw new Error('Invalid task');
+    const response = await this.request('/api/activities/' + row.id + '/complete', signal, {
+      method: 'POST', body: JSON.stringify({ expectedVersion: row.version }),
+    });
+    if (response?.status !== 200) return response?.status;
+    const result = await response.json();
+    if (result.id !== row.id || result.kind !== 'Task' || result.status !== 'Completed' ||
+        !Number.isSafeInteger(result.version) || result.version !== row.version + 1 ||
+        !Number.isFinite(Date.parse(result.completedAt))) throw new Error('Unconfirmed completion');
+    return 200;
+  }
+
   async allActivities(page: number, kind: string, status: string, signal: AbortSignal) {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
@@ -260,7 +301,7 @@ export class Session {
     if (status) params.set('status', status);
     const result = await this.list<ActivityPage>('/api/activities', params, page, signal);
     if (!result || result === 'denied') return result;
-    const items = result.items.map(({ id, subject, kind, status, dueAt }) => ({ id, subject, kind, status, dueAt }));
+    const items = result.items.map(({ id, subject, kind, status, dueAt, version }) => ({ id, subject, kind, status, dueAt, version }));
     return { items, page, pageSize: result.pageSize, totalCount: result.totalCount };
   }
 

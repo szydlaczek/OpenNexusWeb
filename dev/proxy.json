@@ -3,6 +3,10 @@
     "target": "http://127.0.0.1:5080",
     "followRedirects": false
   },
+  "/api/metadata/entities/activities.activity/operations": {
+    "target": "http://127.0.0.1:5080",
+    "followRedirects": false
+  },
   "/api/metadata/entities/contacts.contact/operations": {
     "target": "http://127.0.0.1:5080",
     "followRedirects": false

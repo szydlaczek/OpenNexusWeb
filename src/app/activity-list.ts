@@ -1,7 +1,7 @@
 import { Component, DestroyRef, inject, input, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
-import { ActivityKind, ActivityListPage, ActivityStatus, Session } from './session';
+import { ActivityKind, ActivityListPage, ActivityRow, ActivityStatus, openTask, Session } from './session';
 
 @Component({
   selector: 'app-activity-list',
@@ -12,23 +12,30 @@ import { ActivityKind, ActivityListPage, ActivityStatus, Session } from './sessi
     <section>
       <div class="filters">
         <label>Rodzaj
-          <select #kind (change)="filter(kind.value, status.value)">
+          <select [disabled]="completing()" #kind (change)="filter(kind.value, status.value)">
             <option value="">Wszystkie</option>
             @for (key of kindKeys; track key) { <option [value]="key">{{ kinds[key] }}</option> }
           </select>
         </label>
         <label>Status
-          <select #status (change)="filter(kind.value, status.value)">
+          <select [disabled]="completing()" #status (change)="filter(kind.value, status.value)">
             <option value="">Wszystkie</option>
             @for (key of statusKeys; track key) { <option [value]="key">{{ statuses[key] }}</option> }
           </select>
         </label>
+      </div>
+      <div role="status">
+        @if (completing()) { Oznaczanie zadania jako ukończone… }
+        @else if (completed()) { Oznaczono zadanie jako ukończone. }
       </div>
       @let result = page();
       @if (result === null) {
         <p role="status">Pobieranie aktywności…</p>
       } @else if (result === 'denied') {
         <av-message severity="warn" text="Brak uprawnień do odczytu aktywności." />
+      } @else if (result === 'review') {
+        <p role="alert">{{ warning() }} Odśwież listę i sprawdź aktualny stan zadania.</p>
+        <button avButton (click)="load()">Odśwież</button>
       } @else if (result === 'error') {
         <av-message severity="error" text="Nie udało się pobrać aktywności." />
         <button avButton (click)="load()">Spróbuj ponownie</button>
@@ -36,7 +43,11 @@ import { ActivityKind, ActivityListPage, ActivityStatus, Session } from './sessi
         @if (!result.totalCount) {
           <p role="status">Brak aktywności dla wybranych kryteriów.</p>
         } @else {
-          <p role="status">Liczba aktywności: {{ result.totalCount }} · Strona {{ result.page }} z {{ pages(result) }}</p>
+          @if (result.page > pages(result)) {
+            <p role="status">Strona {{ result.page }} jest już pusta. Wróć na poprzednią stronę.</p>
+          } @else {
+            <p role="status">Liczba aktywności: {{ result.totalCount }} · Strona {{ result.page }} z {{ pages(result) }}</p>
+          }
           <ul aria-label="Aktywności">
             @for (activity of result.items; track activity.id) {
               <li>
@@ -48,27 +59,39 @@ import { ActivityKind, ActivityListPage, ActivityStatus, Session } from './sessi
                   }
                 </div>
                 <span>{{ statuses[activity.status] }}</span>
+                @if (allowed() && openTask(activity)) {
+                  <button avButton variant="secondary" [disabled]="completing() || creating()"
+                    [attr.aria-label]="'Oznacz jako ukończone: ' + activity.subject"
+                    (click)="complete(activity)">Oznacz jako ukończone</button>
+                }
               </li>
             }
           </ul>
           @if (pages(result) > 1 || result.page > 1) {
             <nav aria-label="Strony aktywności">
-              <button avButton variant="secondary" [disabled]="result.page === 1"
+              <button avButton variant="secondary" [disabled]="completing() || result.page === 1"
                 (click)="load(result.page - 1)">Poprzednia</button>
-              <button avButton [disabled]="result.page >= pages(result)"
+              <button avButton [disabled]="completing() || result.page >= pages(result)"
                 (click)="load(result.page + 1)">Następna</button>
             </nav>
           }
         }
-        <button avButton variant="secondary" (click)="load()">Odśwież</button>
+        <button avButton variant="secondary" [disabled]="completing()" (click)="load()">Odśwież</button>
       }
     </section>
   `,
 })
 export class ActivityList {
   readonly customer = input.required<{ id: string } | null>();
-  protected readonly page = signal<ActivityListPage | 'denied' | 'error' | null>(null);
+  readonly creating = input(false);
+  readonly completing = signal(false);
+  protected readonly openTask = openTask;
+  protected readonly allowed = signal(false);
+  protected readonly completed = signal(false);
+  protected readonly warning = signal('');
+  protected readonly page = signal<ActivityListPage | 'denied' | 'error' | 'review' | null>(null);
   private readonly session = inject(Session);
+  private readonly revision = this.session.identityRevision();
   protected readonly kinds: Record<ActivityKind, string> = {
     Note: 'Notatka', Task: 'Zadanie', Call: 'Rozmowa', Meeting: 'Spotkanie',
   };
@@ -105,7 +128,33 @@ export class ActivityList {
     return Math.ceil(result.totalCount / result.pageSize);
   }
 
-  async load(page = this.current) {
+  protected async complete(row: ActivityRow) {
+    const page = this.page();
+    const request = this.request;
+    if (!page || typeof page === 'string' || !page.items.includes(row) || !request || request.signal.aborted ||
+        this.customer() !== null || !this.allowed() || !openTask(row) || this.creating() || this.completing() ||
+        this.session.identityRevision() !== this.revision || this.session.state() !== 'authenticated') return;
+    this.completing.set(true);
+    this.completed.set(false);
+    const status = await this.session.completeTask(row, request.signal).catch(() => undefined);
+    if (request.signal.aborted || this.session.identityRevision() !== this.revision) return;
+    this.completing.set(false);
+    if (status === 200) {
+      void this.load(this.current, true);
+      return;
+    }
+    this.allowed.set(false);
+    this.warning.set(status === 409 ? 'Konflikt wersji lub stanu zadania.' :
+      status === 403 ? 'Brak uprawnień do ukończenia zadania.' :
+      status === 404 ? 'Nie znaleziono zadania lub operacja jest niedostępna.' :
+      'Nie udało się potwierdzić ukończenia zadania.');
+    this.page.set('review');
+  }
+
+  async load(page = this.current, completed = false) {
+    if (this.completing()) return;
+    this.completed.set(completed);
+    this.allowed.set(false);
     this.request?.abort();
     const request = this.request = new AbortController();
     this.current = page;
@@ -116,7 +165,12 @@ export class ActivityList {
       const result = customer === null
         ? await this.session.allActivities(page, kind, status, request.signal)
         : await this.session.activities(customer.id, page, kind, status, request.signal);
-      if (!request.signal.aborted) this.page.set(result);
+      if (request.signal.aborted) return;
+      this.page.set(result);
+      if (customer === null && result && result !== 'denied' && result.items.some(openTask)) {
+        const allowed = await this.session.canCompleteTasks(request.signal).catch(() => false);
+        if (!request.signal.aborted && this.session.identityRevision() === this.revision) this.allowed.set(allowed);
+      }
     } catch {
       if (!request.signal.aborted) this.page.set('error');
     }

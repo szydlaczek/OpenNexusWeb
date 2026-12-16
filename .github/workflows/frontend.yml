@@ -31,7 +31,7 @@ jobs:
       - uses: actions/checkout@v5
         with:
           repository: szydlaczek/OpenNexusApi
-          ref: 350d940299b6d750b7b10c711236ed8f8c0142da
+          ref: 151544c12212954f36a40d2104cf5f640dd89f6f
           path: OpenNexusApi
           persist-credentials: false
       - uses: actions/setup-node@v5
