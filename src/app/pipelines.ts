@@ -1,11 +1,13 @@
 import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
-import { PipelinePage, Session } from './session';
+import { RouterLink } from '@angular/router';
+import { Opportunities } from './opportunities';
+import { PipelinePage, Session, validRecordId } from './session';
 
 @Component({
   selector: 'app-pipelines',
-  imports: [AvButton, AvMessage],
+  imports: [AvButton, AvMessage, RouterLink, Opportunities],
   styleUrl: './customers.scss',
   styles: `
     ul > li { align-items: flex-start; }
@@ -13,6 +15,14 @@ import { PipelinePage, Session } from './session';
     ol li { display: list-item; padding: 0; border: none; }
   `,
   template: `
+    @if (scope(); as selected) {
+      <p>Zakres: wybrany lejek sprzedaży</p>
+      <nav aria-label="Zakres szans">
+        <a routerLink="/opportunities">Wszystkie szanse sprzedaży</a>
+        <button avButton variant="secondary" (click)="load(current)">Wróć do lejków</button>
+      </nav>
+      <app-opportunities [pipeline]="selected" />
+    } @else {
     <h1>Lejki sprzedaży</h1>
     <section>
       @if (session.state() === 'authenticated') {
@@ -46,6 +56,10 @@ import { PipelinePage, Session } from './session';
                     }
                   </div>
                   <span>{{ item.isActive ? 'Aktywny' : 'Nieaktywny' }}</span>
+                  @if (validRecordId(item.id)) {
+                    <button avButton variant="secondary" [attr.aria-label]="'Pokaż szanse: ' + item.name"
+                      (click)="open(item)">Pokaż szanse</button>
+                  }
                 </li>
               }
             </ul>
@@ -66,17 +80,22 @@ import { PipelinePage, Session } from './session';
         <button avButton (click)="session.login()">Zaloguj się</button>
       }
     </section>
+    }
   `,
 })
 export class Pipelines {
   protected readonly session = inject(Session);
   protected readonly page = signal<PipelinePage | 'denied' | 'error' | null>(null);
+  protected readonly validRecordId = validRecordId;
+  protected readonly scope = signal<{ id: string; revision: number } | null>(null);
+  private revision = 0;
   protected current = 1;
   private request?: AbortController;
 
   constructor() {
     effect(() => {
-      this.session.identityRevision();
+      this.revision = this.session.identityRevision();
+      this.scope.set(null);
       this.request?.abort();
       this.page.set(null);
       if (this.session.state() === 'authenticated') void this.load(1);
@@ -88,7 +107,16 @@ export class Pipelines {
     return Math.ceil(result.totalCount / result.pageSize);
   }
 
+  protected open(item: PipelinePage['items'][number]) {
+    const page = this.page();
+    if (!page || typeof page === 'string' || !page.items.includes(item) || !validRecordId(item.id) ||
+        this.revision !== this.session.identityRevision() || this.session.state() !== 'authenticated') return;
+    this.page.set(null);
+    this.scope.set({ id: item.id, revision: this.revision });
+  }
+
   protected async load(number: number) {
+    this.scope.set(null);
     this.request?.abort();
     const request = this.request = new AbortController();
     const revision = this.session.identityRevision();

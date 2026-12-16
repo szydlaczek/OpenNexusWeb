@@ -124,9 +124,13 @@ Open a validated ID from the current page using `GET /api/sales/opportunities/{i
 
 Send the selected status to the list endpoint before paging. Reset to page one on a change or clear. Preserve the filter when paging, refreshing or returning from details. Verify [filtered totals, empty results and isolation](dev/README.md#sales-opportunities).
 
-### WEB-30 — Read sales pipelines (In review)
+### WEB-30 — Read sales pipelines (Done, [PR #35](https://github.com/szydlaczek/OpenNexusWeb/pull/35))
 
 Open “Lejki sprzedaży” with `sales.pipelines.read`. Page through pipeline names, active states and stage names in API order. The list requires no opportunity lookup. Clear results on denial or session change.
+
+### WEB-31 — Open opportunities for a selected pipeline (In review)
+
+Select a pipeline on the current page. Keep its validated ID in memory and request opportunities with `pipelineId` and the independent `sales.opportunities.read` permission. Preserve the selection across paging, status changes, refresh and detail return. [Verify isolation and explicit clearing](dev/README.md#sales-pipelines).
 
 Deletion and a configurable custom fields UI remain out of scope.
 

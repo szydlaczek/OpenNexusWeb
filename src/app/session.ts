@@ -46,7 +46,7 @@ interface Page<T> {
   totalCount: number;
 }
 
-export type PipelinePage = Page<{ name: string; isActive: boolean; stages: string[] }>;
+export type PipelinePage = Page<{ id: string; name: string; isActive: boolean; stages: string[] }>;
 
 export type OpportunityRow = { id: string; title: string; status: 'Open' | 'Won' | 'Lost' };
 export type OpportunityPage = Page<OpportunityRow>;
@@ -297,10 +297,10 @@ export class Session {
   async pipelines(page: number, signal: AbortSignal) {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
-    type Pipeline = { name: string; isActive: boolean; stages: { name: string }[] };
+    type Pipeline = { id: string; name: string; isActive: boolean; stages: { name: string }[] };
     const result = await this.list<Page<Pipeline>>('/api/sales/pipelines', params, page, signal);
     if (!result || result === 'denied') return result;
-    const items = result.items.map(({ name, isActive, stages }) => {
+    const items = result.items.map(({ id, name, isActive, stages }) => {
       if (typeof name !== 'string' || !name.trim() || typeof isActive !== 'boolean' || !Array.isArray(stages)) {
         throw new Error('Invalid pipeline');
       }
@@ -308,21 +308,28 @@ export class Session {
         if (typeof stage.name !== 'string' || !stage.name.trim()) throw new Error('Invalid stage');
         return stage.name;
       });
-      return { name, isActive, stages: names };
+      return { id, name, isActive, stages: names };
     });
     return { items, page, pageSize: result.pageSize, totalCount: result.totalCount };
   }
 
-  async opportunities(page: number, status: OpportunityRow['status'] | '', signal: AbortSignal) {
+  async opportunities(page: number, status: OpportunityRow['status'] | '', signal: AbortSignal, pipelineId: string | null) {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
     if (status) params.set('status', status);
-    const result = await this.list<OpportunityPage>('/api/sales/opportunities', params, page, signal);
+    if (pipelineId !== null) {
+      validateRecordId(pipelineId);
+      params.set('pipelineId', pipelineId);
+    }
+    const result = await this.list<Page<OpportunityRow & { pipelineId: string }>>('/api/sales/opportunities', params, page, signal);
     if (!result || result === 'denied') return result;
+    if (pipelineId !== null && result.items.some(item => item.pipelineId !== pipelineId)) {
+      throw new Error('Unexpected pipeline');
+    }
     return { items: result.items.map(opportunityRow), page, pageSize: result.pageSize, totalCount: result.totalCount };
   }
 
-  async opportunity(id: string, signal: AbortSignal): Promise<OpportunityDetail | 'denied' | 'missing' | null> {
+  async opportunity(id: string, signal: AbortSignal, pipelineId: string | null = null): Promise<OpportunityDetail | 'denied' | 'missing' | null> {
     validateRecordId(id);
     const response = await this.request('/api/sales/opportunities/' + id, signal);
     if (!response) return null;
@@ -331,7 +338,7 @@ export class Session {
     if (response.status !== 200) throw new Error('Opportunity request failed');
     const data = await response.json();
     if (signal.aborted || this.state() !== 'authenticated') return null;
-    if (data?.id !== id) return 'missing';
+    if (data?.id !== id || (pipelineId !== null && data.pipelineId !== pipelineId)) return 'missing';
     const { description = null, expectedCloseOn = null } = data;
     if ((description !== null && typeof description !== 'string') ||
         (expectedCloseOn !== null && (typeof expectedCloseOn !== 'string' || !validUtcDay(expectedCloseOn)))) {
