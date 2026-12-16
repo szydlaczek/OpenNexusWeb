@@ -23,6 +23,7 @@ import { Session } from './session';
           <a routerLink="/contacts" routerLinkActive="active" ariaCurrentWhenActive="page">Kontakty</a>
           <a routerLink="/activities" routerLinkActive="active" ariaCurrentWhenActive="page">Aktywności</a>
           <a routerLink="/opportunities" routerLinkActive="active" ariaCurrentWhenActive="page">Szanse sprzedaży</a>
+          <a routerLink="/pipelines" routerLinkActive="active" ariaCurrentWhenActive="page">Lejki sprzedaży</a>
           <a routerLink="/search" routerLinkActive="active" ariaCurrentWhenActive="page">Szukaj</a>
         }
       </nav>

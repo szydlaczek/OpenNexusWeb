@@ -84,12 +84,14 @@ elif sys.argv[2] == 'required-activity-field':
 elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'contacts-creator', 'contacts-editor',
                      'activities-reader', 'activities-completer', 'activities-only', 'activities-writer', 'activities-without-customer',
                      'writer-fixture', 'field-reader-fixture', 'contact-activities-reader', 'contact-activity-creator',
-                     'opportunities-reader'):
+                     'opportunities-reader', 'pipelines-reader'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
     if sys.argv[2] in ('activities-completer', 'activities-only', 'activities-without-customer', 'contacts-only', 'contacts-creator', 'contacts-editor'):
         permissions.remove('customers.read')
+    if sys.argv[2] == 'pipelines-reader':
+        permissions = ['sales.pipelines.read']
     if sys.argv[2] == 'opportunities-reader':
         permissions = ['sales.opportunities.read']
     if sys.argv[2] == 'contact-activity-creator':
@@ -165,7 +167,8 @@ elif sys.argv[2] == 'isolation-fixture':
 
         WITH pipelines AS (
             INSERT INTO sales.pipelines ("Id","Name","NormalizedName","IsActive","Version","CreatedAt","UpdatedAt","TenantId")
-            SELECT gen_random_uuid(),'Demo','DEMO',true,1,now(),now(),company
+            SELECT gen_random_uuid(),CASE WHEN company = '{other}' THEN 'Foreign pipeline' ELSE 'Demo' END,
+                CASE WHEN company = '{other}' THEN 'FOREIGN PIPELINE' ELSE 'DEMO' END,true,1,now(),now(),company
             FROM (VALUES ('{uuid.UUID(tenant)}'::uuid), ('{other}'::uuid)) AS companies(company)
             RETURNING "TenantId","Id"
         ), stages AS (
@@ -185,6 +188,16 @@ elif sys.argv[2] == 'isolation-fixture':
             CASE WHEN "TenantId" = '{other}' THEN 'Fixture' END,1,'{{}}',now(),now(),"TenantId"
         FROM stages CROSS JOIN generate_series(1, 22) AS numbers(n)
         WHERE "TenantId" <> '{other}' OR n = 1;
+
+        WITH extra AS (
+            INSERT INTO sales.pipelines ("Id","Name","NormalizedName","IsActive","Version","CreatedAt","UpdatedAt","TenantId")
+            SELECT gen_random_uuid(),'Local ' || lpad(n::text,2,'0'),'LOCAL ' || lpad(n::text,2,'0'),
+                n < 20,1,now(),now(),'{uuid.UUID(tenant)}' FROM generate_series(1,20) AS numbers(n)
+            RETURNING "TenantId","Id"
+        )
+        INSERT INTO sales.stages ("Id","PipelineId","Name","Position","Probability","IsActive","CreatedAt","UpdatedAt","TenantId")
+        SELECT gen_random_uuid(),"Id",label,ordinal,probability,true,now(),now(),"TenantId"
+        FROM extra CROSS JOIN (VALUES ('Agreement',2,80),('Review',1,30)) AS steps(label,ordinal,probability);
     """)
     (state / 'foreign-opportunity').write_text(foreign_opportunity)
     (state / 'foreign-activity').write_text(foreign_activity)
