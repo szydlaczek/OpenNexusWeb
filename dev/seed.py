@@ -7,17 +7,18 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 state = Path(sys.argv[1]).resolve()
-if state.parent != Path('/tmp') or not state.name.startswith('web02.'):
+staging = state.name.startswith('web-staging.')
+if state.parent != Path('/tmp') or not (staging or state.name.startswith('web02.')):
     raise SystemExit('Use the disposable dev/start.sh stack.')
 realm = json.loads((state / 'web-realm.json').read_text())
 client = realm['clients'][1]
 tenant = client['protocolMappers'][1]['config']['claim.value']
 reader, = (user['id'] for user in realm['users'] if user['username'] == 'dev')
 admin, = (user['id'] for user in realm['users'] if user['username'] == 'demo-admin')
-issuer = 'https://localhost:8443/realms/web'
+issuer = 'https://127.0.0.1:18443/auth/realms/web' if staging else 'https://localhost:8443/realms/web'
 
-kc = http.client.HTTPSConnection('localhost', 8443, context=ssl.create_default_context(cafile=str(state / 'tls.crt')))
-kc.request('POST', '/realms/web/protocol/openid-connect/token',
+kc = http.client.HTTPSConnection('127.0.0.1' if staging else 'localhost', 8443, context=ssl.create_default_context(cafile=str(state / 'tls.crt')))
+kc.request('POST', ('/auth' if staging else '') + '/realms/web/protocol/openid-connect/token',
            urlencode(dict(grant_type='client_credentials', client_id='bootstrap', client_secret=client['secret'])),
            {'Content-Type': 'application/x-www-form-urlencoded'})
 token = json.load(kc.getresponse())['access_token']
@@ -33,7 +34,14 @@ def api(path, data, method='POST'):
     return json.load(result)
 
 
-if len(sys.argv) == 2:
+if staging and sys.argv[2:] not in ([], ['deny']):
+    raise SystemExit('Unsupported staging fixture.')
+if staging and len(sys.argv) == 2:
+    api('tenants', dict(id=tenant, name='Staging Test'))
+    role = api('roles', dict(name='Creator', permissions=['customers.read', 'customers.create']))
+    api('memberships', dict(issuer=issuer, subject=reader, displayName='Dev', roleIds=[role['id']]))
+    (state / 'role').write_text(role['id'])
+elif len(sys.argv) == 2:
     api('tenants', dict(id=tenant, name='Web Demo'))
     # Only the newly created demo tenant, before any custom roles exist.
     owner, = (role for role in api('roles', None, 'GET')['items'] if role['isOwner'])

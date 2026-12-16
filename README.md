@@ -47,7 +47,19 @@ Identifiers are 1–64 ASCII letters, digits, underscores or hyphens, starting w
 - Configure a public OpenID Connect client with standard authorization code flow, PKCE S256, fragment response mode, no implicit flow or password grant. Register only `O/callback` for login, `O/customers` for post-logout redirect and `O` for Web Origins. Logout uses POST. For the loopback test these URIs are `https://127.0.0.1:18443/callback` and `https://127.0.0.1:18443/customers`.
 - **Keep the issuer stable.** The API must validate the exact issuer `O/auth/realms/<realm>` and its API audience. Directory matches the exact issuer and subject (`iss`, `sub`). Replacing an IP with a domain changes the issuer. Plan an explicit identity and membership migration before switching, even when the realm and usernames stay the same.
 
-The browser smoke also needs Docker, OpenSSL, curl and free loopback port 18443. It runs the production image and a disposable HTTPS Keycloak behind a test-only TLS proxy. Chrome trusts only the additional ephemeral certificate key via an SPKI pin. It checks malformed settings, HTTP rejection, sign-in, issuer, same-origin bearer delivery and logout. The API request deliberately receives 404. Verified staging API access with a database and Directory membership remains a separate integration step.
+The browser smoke also needs Docker, OpenSSL, curl and free loopback port 18443. It runs the production image and a disposable HTTPS Keycloak behind a test-only TLS proxy. Chrome trusts only the additional ephemeral certificate key via an SPKI pin. It checks malformed settings, HTTP rejection, sign-in, issuer, same-origin bearer delivery and logout. Without an API checkout argument, the API request deliberately receives 404.
+
+### Disposable staging stack
+
+The Linux CI job runs the same browser test with [OpenNexusApi #38](https://github.com/szydlaczek/OpenNexusApi/blob/8e39a55cfdcf2c4499b225c2c7063efcbafdac41/api/specs/staging-image.md). After the production build, use a clean sibling checkout at that commit, the SDK from its global.json, Python 3, Google Chrome and Playwright 1.62.1 on NODE_PATH. Reserve loopback ports 8443 and 5080 as well as 18443.
+
+```sh
+bash runtime/smoke.sh --browser ../OpenNexusApi/api
+```
+
+The test creates fresh PostgreSQL and RabbitMQ containers, applies eight offline migration scripts and runs the API image with `resources setup` before starting the Staging host. The API shares Keycloak's network namespace so HTTPS discovery and JWKS use the exact browser issuer `https://127.0.0.1:18443/auth/realms/web` directly. Only the test containers use the disposable trust bundle and webhook key. The test edge replaces forwarded headers and routes Chrome requests on the same origin.
+
+A temporary service identity provisions a tenant and a membership for the generated subject with only customer read and create. Chrome checks the tenant, issuer, subject and API audience, creates a customer once, reads it back and observes 403 after revocation. A single Docker memory sample covers the five running containers after logout. It excludes Chrome, the Node edge, build and setup processes, and cannot establish peak demand or server capacity. This test does not exercise a cluster ingress, persistent key recovery or message delivery.
 
 ## Verify the workspace
 

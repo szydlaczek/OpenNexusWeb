@@ -4,7 +4,8 @@ import secrets
 import uuid
 from pathlib import Path
 
-if Path.cwd().parent != Path("/tmp") or not Path.cwd().name.startswith("web02."):
+staging = Path.cwd().name.startswith('web-staging.')
+if Path.cwd().parent != Path("/tmp") or not (staging or Path.cwd().name.startswith("web02.")):
     raise SystemExit("Run dev/start.sh to generate credentials outside the checkout.")
 
 tenant = str(uuid.uuid4())
@@ -14,7 +15,7 @@ admin = str(uuid.uuid4())
 admin_password = secrets.token_hex(16)
 password = secrets.token_hex(16)
 secret = secrets.token_hex(32)
-origin = 'http://127.0.0.1:4200'
+origin = 'https://127.0.0.1:18443' if staging else 'http://127.0.0.1:4200'
 mappers = [
     dict(name='api', protocol='openid-connect', protocolMapper='oidc-audience-mapper',
          config={'included.custom.audience': 'opennexus-api', 'access.token.claim': 'true'}),

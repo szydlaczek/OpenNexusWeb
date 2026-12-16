@@ -156,9 +156,13 @@ Confirm Won → Open or Lost → Open from current details when metadata grants 
 
 Serve the production shell from a non-root image. Check [SPA routes and disabled login](README.md#static-runtime-image) on loopback.
 
-### WEB-38 — Enable explicit staging identity (In review)
+### WEB-38 — Enable explicit staging identity (Done, [PR #43](https://github.com/szydlaczek/OpenNexusWeb/pull/43))
 
-Verify [HTTPS sign-in and logout](README.md#staging-identity-over-https) with a public configuration, fixed same-origin paths and disposable Keycloak. Next, exercise the same edge with the real API, database and Directory membership.
+Verify [HTTPS sign-in and logout](README.md#staging-identity-over-https) with a public configuration, fixed same-origin paths and disposable Keycloak.
+
+### WEB-39 — Exercise the runtime images together (In review)
+
+Check [customer access over HTTPS](README.md#disposable-staging-stack) from a fresh Directory membership through creation, readback and revocation using the Web and API images.
 
 Deletion and a configurable custom fields UI remain out of scope.
 
