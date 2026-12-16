@@ -80,8 +80,7 @@ export class ActivityList {
   private readonly formatter = new Intl.DateTimeFormat('pl-PL', {
     dateStyle: 'medium', timeStyle: 'short', timeZone: 'UTC',
   });
-  private kind = '';
-  private status = '';
+  readonly filters = signal({ kind: '', status: '' });
   private request?: AbortController;
   private current = 1;
 
@@ -98,8 +97,7 @@ export class ActivityList {
   }
 
   protected filter(kind: string, status: string) {
-    this.kind = kind;
-    this.status = status;
+    this.filters.set({ kind, status });
     void this.load(1);
   }
 
@@ -114,9 +112,10 @@ export class ActivityList {
     this.page.set(null);
     try {
       const customer = this.customer();
+      const { kind, status } = this.filters();
       const result = customer === null
-        ? await this.session.allActivities(page, this.kind, this.status, request.signal)
-        : await this.session.activities(customer.id, page, this.kind, this.status, request.signal);
+        ? await this.session.allActivities(page, kind, status, request.signal)
+        : await this.session.activities(customer.id, page, kind, status, request.signal);
       if (!request.signal.aborted) this.page.set(result);
     } catch {
       if (!request.signal.aborted) this.page.set('error');

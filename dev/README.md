@@ -71,7 +71,9 @@ On 409, the draft stays locked until **Wczytaj aktualną wersję** succeeds or t
 
 ## Activities directory
 
-Choose **Aktywności** in the signed-in menu. The directory is read-only. The disposable `activities-only` fixture grants only `activities.read`. The smoke checks both pages, including a contact-only note, UTC deadlines, filter changes from page two, empty results and a 403 after revocation. No related records are fetched. Linked IDs, related names and custom fields are omitted from the display.
+Choose **Aktywności** in the signed-in menu. The disposable `activities-only` fixture grants only `activities.read`. The smoke checks both pages, including a contact-only note, UTC deadlines, filter changes from page two, empty results and a 403 after revocation. No related records are fetched. Linked IDs, related names and custom fields are omitted from the display.
+
+Choose **Dodaj aktywność** here for a standalone note or task. The [API reference guard](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d750b7b10c711236ed8f8c0142da/api/src/Modules/Activities/Services/ActivityReferencesGuard.cs) skips linked record checks when both links are absent. The form sends only subject, kind, initial status, description and UTC due time. After 403 the draft stays open. The smoke grants the disposable account only `activities.create` and `activities.read` and checks a single 201 after two clicks. The refreshed first page retains the filters. A message explains when the filters hide the new record. After an uncertain response, refresh the list and check the filters before manually trying again.
 
 ## Quick activity acceptance
 

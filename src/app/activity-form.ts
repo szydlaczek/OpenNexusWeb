@@ -38,6 +38,7 @@ async function validationError(response: Response) {
     </button>
     @if (open()) {
       <form [formGroup]="form" (ngSubmit)="save(deadline)" aria-label="Nowa aktywność">
+        @if (customer() === null) { <p>Aktywność zostanie zapisana bez klienta i kontaktu.</p> }
         <fieldset [disabled]="saving()">
           <label>Typ aktywności
             <select formControlName="kind">
@@ -70,16 +71,25 @@ async function validationError(response: Response) {
     }
     <div role="status">
       @if (saving()) { Zapisywanie… }
-      @else if (saved()) { Zapisano aktywność. Może być na innej stronie lub poza wybranymi filtrami. }
+      @else if (saved(); as activity) {
+        Zapisano aktywność.
+        @if ((filters().kind && filters().kind !== activity.kind) ||
+             (filters().status && filters().status !== activity.status)) {
+          Wybrane filtry ukrywają nową aktywność.
+        } @else {
+          Może być na innej stronie listy.
+        }
+      }
     </div>
   `,
 })
 export class ActivityForm {
-  readonly customerId = input.required<string>();
+  readonly customer = input.required<{ id: string } | null>();
+  readonly filters = input.required<{ kind: string; status: string }>();
   readonly created = output<void>();
   readonly saving = signal(false);
   protected readonly open = signal(false);
-  protected readonly saved = signal(false);
+  protected readonly saved = signal<Pick<QuickActivity, 'kind' | 'status'> | null>(null);
   protected readonly error = signal('');
   protected readonly zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   private readonly session = inject(Session);
@@ -97,7 +107,7 @@ export class ActivityForm {
   protected toggle() {
     this.open.update(value => !value);
     this.form.reset();
-    this.saved.set(false);
+    this.saved.set(null);
     this.error.set('');
   }
 
@@ -116,16 +126,20 @@ export class ActivityForm {
     this.error.set('');
     this.saving.set(true);
     try {
-      const response = await this.session.createActivity(this.customerId(), {
-        subject: subject.trim(), description: description.trim() || null, dueAt, kind, status,
-      }, this.controller.signal);
+      const customer = this.customer();
+      const input = { subject: subject.trim(), description: description.trim() || null, dueAt, kind, status };
+      const response = customer === null
+        ? await this.session.createStandaloneActivity(input, this.controller.signal)
+        : await this.session.createActivity(customer.id, input, this.controller.signal);
       if (!response || this.controller.signal.aborted) return;
       if (response.status === 400) this.error.set(await validationError(response));
       else if (response.status === 403) {
-        this.error.set('Brak uprawnień do dodania aktywności, powiązania klienta lub zapisu wymaganych pól.');
+        this.error.set(customer === null
+          ? 'Brak uprawnień do dodania aktywności lub zapisu wymaganych pól.'
+          : 'Brak uprawnień do dodania aktywności, powiązania klienta lub zapisu wymaganych pól.');
       } else if (response.status === 201) {
         this.toggle();
-        this.saved.set(true);
+        this.saved.set({ kind, status });
         this.created.emit();
       } else throw new Error();
     } catch {

@@ -360,6 +360,7 @@ async function check(browser, scenario) {
       }
       assert.deepEqual(await page.locator('li strong').allTextContents(), subjects);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      return result.items;
     }
     const first = Array.from({ length: 20 }, (_, i) => 'Task ' + String(i + 1).padStart(2, '0'));
     const tasks = { kind: 'Task' };
@@ -371,7 +372,12 @@ async function check(browser, scenario) {
     assert.equal(profile.status(), 200);
     assert.deepEqual((await profile.json()).permissions, ['activities.read']);
     const unexpected = [];
+    const standalonePosts = [];
     const checkActivityRequest = r => {
+      if (r.url() === endpoint && r.method() === 'POST') {
+        standalonePosts.push(r.postDataJSON());
+        return;
+      }
       const path = new URL(r.url()).pathname;
       if (path.startsWith('/api/') && (path !== '/api/activities' || r.method() !== 'GET')) unexpected.push(path);
     };
@@ -379,7 +385,7 @@ async function check(browser, scenario) {
     await activities(() => page.getByRole('link', { name: 'Aktywności', exact: true }).click(), null, 1, {}, 24, first);
     assert.equal(page.url(), base + '/activities');
     await visible('10:30 UTC');
-    assert.equal(await page.getByRole('button', { name: 'Dodaj aktywność' }).count(), 0);
+    assert.equal(await page.getByRole('button', { name: 'Dodaj aktywność' }).count(), 1);
     await activities(() => click('Następna'), null, 2, {}, 24, ['Task 21', 'Direct note', 'Contact only', 'Second call']);
     await activities(() => select('Rodzaj', 'Task'), null, 1, tasks, 21, first);
     await activities(() => click('Następna'), null, 2, tasks, 21, ['Task 21']);
@@ -389,6 +395,49 @@ async function check(browser, scenario) {
       { kind: 'Meeting', status: 'InProgress' }, 0, []);
     await activities(() => select('Rodzaj', 'Note'), null, 1,
       { kind: 'Note', status: 'InProgress' }, 1, ['Direct note']);
+    const standalone = { subject: 'Standalone note', kind: 'Note', status: 'Planned', description: null,
+      dueAt: '2024-07-01T10:30:00.000Z' };
+    const note = page.getByLabel('Temat (wymagany)');
+    const submit = page.getByRole('button', { name: 'Zapisz aktywność', exact: true });
+    const notePost = () => page.waitForResponse(r => r.url() === endpoint && r.request().method() === 'POST');
+    await click('Dodaj aktywność');
+    await visible('bez klienta i kontaktu');
+    await note.fill(standalone.subject);
+    await page.locator('input[type=datetime-local]').fill('2024-07-01T12:30');
+    const [refused] = await Promise.all([notePost(), submit.click()]);
+    assert.equal(refused.status(), 403);
+    await visible('Brak uprawnień do dodania aktywności');
+    assert.equal(await note.inputValue(), standalone.subject);
+    assert.deepEqual(standalonePosts, [standalone]);
+    const local = {
+      headers: { Authorization: await refused.request().headerValue('authorization') }, maxRedirects: 0,
+    };
+    const unchanged = await page.request.get(endpoint, { ...local, params: { kind: 'Note', status: 'Planned' } });
+    assert.equal(unchanged.status(), 200);
+    assert.deepEqual((await unchanged.json()).items.map(item => item.subject), ['Contact only']);
+
+    grant('activities-without-customer');
+    const permissions = await page.request.get('http://127.0.0.1:5080/api/me', local);
+    assert.equal(permissions.status(), 200);
+    assert.deepEqual((await permissions.json()).permissions.sort(), ['activities.create', 'activities.read']);
+    const [savedNote] = await Promise.all([notePost(), activities(() =>
+      submit.evaluate(button => { button.click(); button.click(); }), null, 1,
+      { kind: 'Note', status: 'InProgress' }, 1, ['Direct note'])]);
+    assert.equal(savedNote.status(), 201);
+    const newNote = await savedNote.json();
+    assert.equal(savedNote.headers().location, '/api/activities/' + newNote.id);
+    assert.equal(newNote.customerId, null);
+    assert.equal(newNote.contactId, null);
+    assert.equal(Date.parse(newNote.dueAt), Date.parse(standalone.dueAt));
+    await visible('Wybrane filtry ukrywają nową aktywność');
+    const notes = await activities(() => select('Status', 'Planned'), null, 1,
+      { kind: 'Note', status: 'Planned' }, 2, [standalone.subject, 'Contact only']);
+    assert.equal(notes[0].id, newNote.id);
+    assert.equal(notes[0].customerId, null);
+    assert.equal(notes[0].contactId, null);
+    assert.equal(await page.getByText('Wybrane filtry ukrywają', { exact: false }).count(), 0);
+    assert.deepEqual(standalonePosts, [standalone, standalone]);
+    console.log('Standalone activity 403 without write, retained draft, create/read only, one unlinked 201 and filtered readback passed');
     grant('deny');
     const [revoked] = await Promise.all([
       page.waitForResponse(r => r.url().startsWith(endpoint + '?')), click('Odśwież'),
