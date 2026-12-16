@@ -44,9 +44,13 @@ The [disposable browser smoke](dev/README.md#automated-field-safety-check) check
 
 Use the [signed search contract](https://github.com/szydlaczek/OpenNexusApi/blob/6ad74757b20ed4bf6080066c303783de92ec9825/api/specs/cross-module-search.md#opennexusweb-contract) without counts. Open each record by ID through its own API. Check independent grants, tenant isolation, case-sensitive literal matching and opaque pagination in the [browser smoke](dev/README.md#search-by-name).
 
-### WEB-10 — Create a contact for the selected customer (In review)
+### WEB-10 — Create a contact for the selected customer (Done, [PR #15](https://github.com/szydlaczek/OpenNexusWeb/pull/15))
 
 Use `POST /api/contacts` with the selected customer ID and basic contact fields. Check the API's independent read and create permissions, preserve drafts on validation and access errors and refresh the first page after 201. Verify a single creation and a denied submission in the [browser smoke](dev/README.md#contact-creation). Editing, deletion and custom field forms remain out of scope.
+
+### WEB-11 — Open contact details from a customer (In review)
+
+Reuse the SEARCH-01 detail view and `GET /api/contacts/{id}`. Check that the contact still belongs to the selected customer. Return to a fresh read of the same list page. Verify revocation on open and return, identity changes and independent access from search with only `contacts.read`. Keep details read-only.
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 

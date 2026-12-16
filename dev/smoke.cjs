@@ -188,10 +188,27 @@ async function check(browser, scenario) {
       await visible('Liczba kontaktów: ' + result.totalCount + ' · Strona ' + number);
       assert.deepEqual(await page.locator('li strong').allTextContents(), names);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+      return result.items;
+    }
+    async function openContact(contact, status) {
+      const [detail] = await Promise.all([
+        page.waitForResponse(r => r.url() === base + '/api/contacts/' + contact.id && r.request().method() === 'GET'),
+        click('Otwórz kontakt ' + contact.firstName + ' ' + contact.lastName),
+      ]);
+      assert.equal(detail.status(), status);
+      assert.equal(page.url(), base + '/customers');
+      assert.equal(await page.locator('li').count(), 0);
     }
     await contacts('Kontakty klienta Demo Web', demo, 1,
       Array.from({ length: 20 }, (_, i) => 'Anna Test ' + String(i + 1).padStart(2, '0')));
-    await contacts('Następna', demo, 2, ['Anna Test 21', 'Maria Zima']);
+    const names = ['Anna Test 21', 'Maria Zima'];
+    const pageTwo = await contacts('Następna', demo, 2, names);
+    await openContact(pageTwo[1], 200);
+    await visible('Kontakt — Maria Zima');
+    await visible('maria@example.test');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await contacts('Wróć do kontaktów', demo, 2, names);
+    console.log('Contact detail by ID and return to the same customer on page two passed');
     await back();
     await contacts('Kontakty klienta Second Web', second, 1, ['Jan Drugi']);
 
@@ -202,7 +219,7 @@ async function check(browser, scenario) {
     assert.equal(denied.status(), 403);
     assert.equal(denied.request().postDataJSON().customerId, second.id);
     await visible('Brak uprawnień do dodania kontaktu');
-    await contacts('Odśwież', second, 1, ['Jan Drugi']);
+    const [jan] = await contacts('Odśwież', second, 1, ['Jan Drugi']);
     assert.equal(await page.getByLabel('Nazwisko (wymagane)').inputValue(), 'Szkic');
     await click('Anuluj dodawanie');
     console.log('Reader contact creation denied, draft kept and list unchanged');
@@ -217,7 +234,11 @@ async function check(browser, scenario) {
     assert.deepEqual(await probe.json(), { items: [], totalCount: 0, page: 1, pageSize: 20 });
 
     grant('allow');
-    await contacts('Odśwież', second, 1, null);
+    await openContact(jan, 403);
+    await visible('Brak uprawnień do odczytu danych');
+    assert.equal(await page.getByText('Jan Drugi').count(), 0);
+    await contacts('Wróć do kontaktów', second, 1, null);
+    console.log('Revoked contact read denied on detail and return to list');
     await back();
     await visible('Demo Web');
     console.log('Contacts paging at 320px, two customers, foreign tenant and contacts-only revocation passed');
