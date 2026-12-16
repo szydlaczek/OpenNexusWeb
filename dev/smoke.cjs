@@ -94,6 +94,9 @@ async function check(browser, scenario) {
     await docs.close();
     console.log('Swagger UI rendered POST /api/search from anonymous OpenAPI 200 alongside Owner on the same stack');
 
+    await page.getByRole('link', { name: 'Kontakty', exact: true }).click();
+    await visible('W tej firmie nie ma jeszcze kontaktów');
+    await Promise.all([customers(200), page.getByRole('link', { name: 'Klienci', exact: true }).click()]);
     await click('Edytuj Demo Web');
     await page.getByRole('button', { name: 'Zapisz', exact: true }).waitFor();
     await click('Anuluj');
@@ -653,6 +656,58 @@ async function check(browser, scenario) {
     assert.equal(await query.inputValue(), '');
     assert.deepEqual((await find('Serwis')).items, []);
     console.log('Contact detail without customer access and same-session revocation passed');
+
+    grant('contacts-only');
+    const unexpected = [];
+    page.on('request', r => {
+      const path = new URL(r.url()).pathname;
+      if (path.startsWith('/api/') && (!path.startsWith('/api/contacts') || r.method() !== 'GET')) {
+        unexpected.push(path);
+      }
+    });
+    async function directory(action, number, code = 200) {
+      const [response] = await Promise.all([
+        page.waitForResponse(r => r.url().startsWith(base + '/api/contacts?')), action(),
+      ]);
+      assert.equal(response.status(), code);
+      assert.deepEqual(Object.fromEntries(new URL(response.url()).searchParams),
+        { page: String(number), pageSize: '20' });
+      if (code === 403) {
+        await visible('Brak uprawnień do odczytu kontaktów');
+        assert.equal(await page.locator('li').count(), 0);
+        return;
+      }
+      const result = await response.json();
+      assert.equal(result.totalCount, 26);
+      await visible('Liczba kontaktów: 26 · Strona ' + number);
+      assert.equal(page.url(), base + '/contacts');
+      assert.deepEqual(await page.locator('li strong').allTextContents(),
+        result.items.map(item => item.firstName + ' ' + item.lastName));
+      assert.equal(await page.getByRole('button', { name: 'Dodaj kontakt' }).count(), 0);
+      return result.items;
+    }
+    const firstPage = await directory(() => page.getByRole('link', { name: 'Kontakty', exact: true }).click(), 1);
+    const secondPage = await directory(() => click('Następna'), 2);
+    const all = [...firstPage, ...secondPage];
+    assert.equal(new Set(all.map(item => item.id)).size, 26);
+    assert.ok(all.every(item => item.firstName !== 'Foreign'));
+    for (const name of ['Maria Zima', 'Iga Zwolna']) {
+      const row = secondPage.find(item => item.firstName + ' ' + item.lastName === name);
+      assert.equal(Boolean(row.customerId), name === 'Maria Zima');
+      const [detail] = await Promise.all([
+        page.waitForResponse(r => r.url() === base + '/api/contacts/' + row.id),
+        click('Otwórz kontakt ' + name),
+      ]);
+      assert.equal(detail.status(), 200);
+      await visible('Kontakt — ' + name);
+      await visible(row.email);
+      assert.equal(await page.getByRole('button', { name: 'Edytuj kontakt' }).count(), 0);
+      await directory(() => click('Wróć do kontaktów'), 2);
+    }
+    grant('deny');
+    await directory(() => click('Odśwież'), 2, 403);
+    assert.deepEqual(unexpected, []);
+    console.log('Contacts-only directory, tenant isolation, linked and standalone details, page two return and revocation 403 passed');
   } finally {
     grant('allow');
   }
