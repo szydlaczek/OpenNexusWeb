@@ -240,31 +240,50 @@ async function check(browser, scenario) {
       if (request.url().startsWith(base + '/api/')) requests.push([request.method(), request.url()]);
     };
     page.on('request', track);
-    const url = number => endpoint + '?page=' + number + '&pageSize=20';
+    const url = (number, status = '') => endpoint + '?page=' + number + '&pageSize=20' + (status ? '&status=' + status : '');
     const [first] = await Promise.all([
       page.waitForResponse(url(1)), page.getByRole('link', { name: 'Szanse sprzedaży', exact: true }).click(),
     ]);
     assert.equal(first.status(), 200);
     assert.match(first.headers()['content-type'], /^application\/json/);
-    assert.equal((await first.json()).totalCount, 21);
+    assert.equal((await first.json()).totalCount, 22);
     const profile = await page.request.get('http://127.0.0.1:5080/api/me', {
       headers: { Authorization: await first.request().headerValue('authorization') }, maxRedirects: 0,
     });
     assert.deepEqual((await profile.json()).permissions, ['sales.opportunities.read']);
-    const titles = Array.from({ length: 21 }, (_, index) => 'Demo deal ' + (index + 1));
-    let second;
-    for (const number of [1, 2]) {
-      if (number === 2) [second] = await Promise.all([page.waitForResponse(url(2)), click('Następna')]);
-      await visible('Liczba szans: 21 · Strona ' + number + ' z 2');
+    const titles = Array.from({ length: 22 }, (_, index) => 'Demo deal ' + (index + 1));
+    const statusFilter = page.getByRole('combobox', { name: 'Status', exact: true });
+    const choose = label => () => statusFilter.selectOption({ label });
+    async function checkPage(number, total, status, expected) {
+      if (total) await visible('Liczba szans: ' + total + ' · Strona ' + number + ' z ' + Math.ceil(total / 20));
+      else await visible('Brak szans pasujących do wybranego statusu');
       assert.equal(page.url(), base + '/opportunities');
-      const expected = number === 1 ? titles.slice(0, 20) : titles.slice(20);
+      assert.equal(await statusFilter.inputValue(), status);
       assert.deepEqual(await page.locator('main li strong').allTextContents(), expected);
-      assert.deepEqual(await page.locator('main li span').allTextContents(), expected.map(() => 'Otwarta'));
+      assert.deepEqual(await page.locator('main li span').allTextContents(),
+        expected.map(title => title === titles[21] ? 'Wygrana' : 'Otwarta'));
       assert.equal(await page.locator('main li button').count(), expected.length);
       assert.equal(await page.locator('main a, main form').count(), 0);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
-    const selected = (await second.json()).items[0];
+    async function loadPage(action, number, total, status, expected) {
+      const [response] = await Promise.all([page.waitForResponse(url(number, status)), action()]);
+      assert.equal(response.status(), 200);
+      const data = await response.json();
+      assert.equal(data.totalCount, total);
+      assert.deepEqual(data.items.map(item => item.title), expected);
+      await checkPage(number, total, status, expected);
+      return data.items;
+    }
+    const nextPage = () => click('Następna');
+    await checkPage(1, 22, '', titles.slice(0, 20));
+    await loadPage(nextPage, 2, 22, '', titles.slice(20));
+    await loadPage(choose('Wygrane'), 1, 1, 'Won', [titles[21]]);
+    await loadPage(choose('Przegrane'), 1, 0, 'Lost', []);
+    await loadPage(choose('Wszystkie'), 1, 22, '', titles.slice(0, 20));
+    await loadPage(choose('Otwarte'), 1, 21, 'Open', titles.slice(0, 20));
+    await loadPage(nextPage, 2, 21, 'Open', [titles[20]]);
+    const [selected] = await loadPage(() => click('Odśwież'), 2, 21, 'Open', [titles[20]]);
     const detailUrl = endpoint + '/' + selected.id;
     const open = () => click('Otwórz szansę Demo deal 21');
     const [read] = await Promise.all([page.waitForResponse(detailUrl), open()]);
@@ -285,9 +304,8 @@ async function check(browser, scenario) {
       headers: { Authorization: await read.request().headerValue('authorization') }, maxRedirects: 0,
     });
     assert.equal(hidden.status(), 404);
-    const [returned] = await Promise.all([page.waitForResponse(url(2)), click('Wróć do szans sprzedaży')]);
-    assert.equal(returned.status(), 200);
-    await visible('Liczba szans: 21 · Strona 2 z 2');
+    await loadPage(() => click('Wróć do szans sprzedaży'), 2, 21, 'Open', [titles[20]]);
+    console.log('Opportunity status filter: page reset, wins, isolated empty losses, clear, paging, refresh and return passed');
     grant('deny');
     const [refused] = await Promise.all([page.waitForResponse(detailUrl), open()]);
     assert.equal(refused.status(), 403);
@@ -299,7 +317,10 @@ async function check(browser, scenario) {
     await visible('Brak uprawnień do odczytu szans sprzedaży');
     assert.equal(await page.locator('main li, main nav').count(), 0);
     page.off('request', track);
-    assert.deepEqual(requests, [url(1), url(2), detailUrl, url(2), detailUrl, url(1)].map(path => ['GET', path]));
+    assert.deepEqual(requests, [
+      url(1), url(2), url(1, 'Won'), url(1, 'Lost'), url(1), url(1, 'Open'), url(2, 'Open'), url(2, 'Open'),
+      detailUrl, url(2, 'Open'), detailUrl, url(1),
+    ].map(path => ['GET', path]));
     console.log('Opportunities read only, two isolated pages, no related requests and revoked 403 passed');
   } finally {
     grant('allow');

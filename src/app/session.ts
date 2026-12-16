@@ -292,9 +292,10 @@ export class Session {
     return this.list<CustomerPage>(customersPath, params, query.page, signal);
   }
 
-  async opportunities(page: number, signal: AbortSignal) {
+  async opportunities(page: number, status: OpportunityRow['status'] | '', signal: AbortSignal) {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
+    if (status) params.set('status', status);
     const result = await this.list<OpportunityPage>('/api/sales/opportunities', params, page, signal);
     if (!result || result === 'denied') return result;
     return { items: result.items.map(opportunityRow), page, pageSize: result.pageSize, totalCount: result.totalCount };

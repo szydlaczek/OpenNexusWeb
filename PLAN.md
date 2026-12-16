@@ -116,9 +116,13 @@ Reuse the quick form in [contact activities](dev/README.md#contact-activities). 
 
 Open **Szanse sprzedaży** from the authenticated menu. Show only the title and status from `GET /api/sales/opportunities` in pages of 20. Verify [isolation and revocation](dev/README.md#sales-opportunities) with only `sales.opportunities.read`.
 
-### WEB-28 — Read opportunity details (In review)
+### WEB-28 — Read opportunity details (Done, [PR #33](https://github.com/szydlaczek/OpenNexusWeb/pull/33))
 
 Open a validated ID from the current page using `GET /api/sales/opportunities/{id}`. Show title, status, plain-text description and expected closing day. Reload the same page on return and check [isolation and revoked access](dev/README.md#sales-opportunities).
+
+### WEB-29 — Filter opportunities by status (In review)
+
+Send the selected status to the list endpoint before paging. Reset to page one on a change or clear. Preserve the filter when paging, refreshing or returning from details. Verify [filtered totals, empty results and isolation](dev/README.md#sales-opportunities).
 
 Pipeline navigation remains a candidate for a later milestone. Deletion and a configurable custom fields UI remain out of scope.
 
