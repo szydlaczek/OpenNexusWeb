@@ -64,6 +64,95 @@ describe('Sales opportunities', () => {
   const metadata = (operations: object[] = [transition]) =>
     Response.json({ entityType: 'sales.opportunity', scope: 'entity', operations });
 
+  const lostOnly = { ...transition, transitions: [{ from: 'Open', to: 'Lost' }] };
+  const reason = '<b>Inna oferta</b>';
+  const type = (value: string) => {
+    const draft = root.querySelector('textarea')!;
+    draft.value = value;
+    draft.dispatchEvent(new Event('input'));
+  };
+  async function loss() {
+    request.mockResolvedValueOnce(page(1, [selected])).mockResolvedValueOnce(Response.json({ ...selected, version: 7 }))
+      .mockResolvedValueOnce(metadata([lostOnly]));
+    render();
+    await visible('Oferta');
+    click('Otwórz');
+    await visible('Oznacz jako przegraną');
+    expect(root.textContent).not.toContain('Oznacz jako wygraną');
+    click('Oznacz jako przegraną');
+    await visible('Potwierdź przegraną');
+    type(reason);
+  }
+
+  it('checks the raw UTF-16 limit before trim, preserves a rejected draft and reads the reason as plain text', async () => {
+    await loss();
+    for (const value of ['  \u0085 ', '😀'.repeat(500) + ' ']) {
+      type(value);
+      click('Potwierdź przegraną');
+      await visible('Sprawdź przyczynę');
+      expect(request).toHaveBeenCalledTimes(3);
+    }
+    const draft = ' ' + 'x'.repeat(999);
+    type(draft);
+    await vi.waitFor(() => expect(root.querySelector('[role=alert]')).toBeNull());
+    request.mockResolvedValueOnce(new Response(draft, { status: 400 }));
+    click('Potwierdź przegraną');
+    await visible('Sprawdź przyczynę');
+    await vi.waitFor(() => expect(root.querySelector('textarea')?.value).toBe(draft));
+    expect(request).toHaveBeenCalledTimes(4);
+    expect(root.textContent).not.toContain(draft.trim());
+    const lost = { ...selected, status: 'Lost', version: 8 };
+    request.mockResolvedValueOnce(Response.json(lost)).mockResolvedValueOnce(Response.json({ ...lost, lostReason: reason }));
+    type('  ' + reason + '\n');
+    click('Potwierdź przegraną');
+    click('Potwierdź przegraną');
+    await visible(reason);
+    expect(root.querySelector('b, textarea')).toBeNull();
+    expect(request.mock.calls[4][0]).toBe(request.mock.calls[1][0] + '/status');
+    expect(JSON.parse(request.mock.calls[4][1].body)).toEqual({ status: 'Lost', expectedVersion: 7, reason });
+    expect(request).toHaveBeenCalledTimes(6);
+    request.mockResolvedValueOnce(page(1, [Object.assign({}, lost, { lostReason: reason })]));
+    click('Wróć do szans sprzedaży');
+    await visible('Strona 1');
+    expect(root.textContent).not.toContain(reason);
+  });
+
+  it.each([[401, 'Sesja wygasła'], [403, 'Brak uprawnień'], [409, 'uległa zmianie'],
+    [500, 'potwierdzić zapisu']] as const)('clears the reason and never retries Lost on %i', async (status, message) => {
+    await loss();
+    request.mockResolvedValueOnce(new Response(reason, { status }));
+    click('Potwierdź przegraną');
+    await visible(message);
+    expect(root.textContent).not.toContain(reason);
+    expect(root.querySelector('textarea')).toBeNull();
+    expect(request).toHaveBeenCalledTimes(4);
+    if (status === 409) {
+      request.mockResolvedValueOnce(Response.json({ ...selected, version: 8 })).mockResolvedValueOnce(metadata([lostOnly]));
+      click('Odśwież szczegóły');
+      await visible('Oznacz jako przegraną');
+      click('Oznacz jako przegraną');
+      await visible('Potwierdź przegraną');
+      expect(root.querySelector('textarea')?.value).toBe('');
+      expect(request).toHaveBeenCalledTimes(6);
+    }
+  });
+
+  it('clears the reason on cancellation and identity change', async () => {
+    await loss();
+    click('Anuluj');
+    await visible('Oznacz jako przegraną');
+    click('Oznacz jako przegraną');
+    await visible('Potwierdź przegraną');
+    expect(root.querySelector('textarea')?.value).toBe('');
+    type(reason);
+    request.mockResolvedValueOnce(page(1, [], 0));
+    client.tokenParsed.tenant_id = 'second';
+    client.onAuthRefreshSuccess();
+    await visible('Brak szans sprzedaży');
+    expect(root.querySelector('textarea')).toBeNull();
+    expect(request.mock.calls.every(([, options]) => options.method !== 'POST')).toBe(true);
+  });
+
   async function confirm() {
     request.mockResolvedValueOnce(page(1, [selected]))
       .mockResolvedValueOnce(Response.json({ ...selected, version: 5 })).mockResolvedValueOnce(metadata());

@@ -52,7 +52,19 @@ export type PipelinePage = Page<PipelineRow>;
 
 export type OpportunityRow = { id: string; title: string; status: 'Open' | 'Won' | 'Lost' };
 export type OpportunityPage = Page<OpportunityRow>;
-export type OpportunityDetail = OpportunityRow & { winVersion: number | null; description: string | null; expectedCloseOn: string | null };
+export type CloseStatus = 'Won' | 'Lost';
+export type OpportunityDetail = OpportunityRow & {
+  version: number;
+  actions: CloseStatus[];
+  lostReason: string | null;
+  description: string | null;
+  expectedCloseOn: string | null;
+};
+
+// DomainRules.Text checks UTF-16 length before trimming .NET whitespace.
+export function lossReason(raw: string) {
+  return raw.length > 1000 ? '' : raw.replace(/^\p{White_Space}+|\p{White_Space}+$/gu, '');
+}
 
 function opportunityRow({ id, title, status }: OpportunityRow): OpportunityRow {
   if (typeof title !== 'string' || !title.trim() || !['Open', 'Won', 'Lost'].includes(status)) {
@@ -356,46 +368,53 @@ export class Session {
       throw new Error('Invalid opportunity details');
     }
     const row = opportunityRow(data);
-    let winVersion = null;
+    const lostReason = row.status === 'Lost' && typeof data.lostReason === 'string' ? data.lostReason : null;
+    let actions: CloseStatus[] = [];
     if (row.status === 'Open' && Number.isSafeInteger(data.version) && data.version > 0) {
-      const allowed = await this.canWin(signal).catch(() => false);
+      const allowed = await this.closeActions(signal).catch(() => []);
       if (allowed === 'denied') return 'denied';
-      if (allowed) winVersion = data.version;
+      actions = allowed;
     }
-    return { ...row, description, expectedCloseOn, winVersion };
+    return { ...row, description, expectedCloseOn, version: data.version, actions, lostReason };
   }
 
-  private async canWin(signal: AbortSignal) {
+  private async closeActions(signal: AbortSignal): Promise<CloseStatus[] | 'denied'> {
     const response = await this.request('/api/metadata/entities/sales.opportunity/operations', signal);
     if (response?.status === 403) return 'denied' as const;
-    if (response?.status !== 200) return false;
+    if (response?.status !== 200) return [];
     const data = await response.json();
-    if (data?.entityType !== 'sales.opportunity' || data.scope !== 'entity' || !Array.isArray(data.operations)) return false;
+    if (data?.entityType !== 'sales.opportunity' || data.scope !== 'entity' || !Array.isArray(data.operations)) return [];
     const matches = data.operations.filter((op: { key?: string }) => op?.key === 'transition');
     const [op] = matches;
-    return matches.length === 1 && op.isGranted === true && op.httpMethod === 'POST' &&
+    const granted = matches.length === 1 && op.isGranted === true && op.httpMethod === 'POST' &&
       op.route === '/api/sales/opportunities/{id}/status' && op.expectedVersionLocation === 'body.expectedVersion' &&
       Array.isArray(op.requiredPermissions) && op.requiredPermissions.length === 1 &&
       op.requiredPermissions[0] === 'sales.opportunities.update' && Array.isArray(op.allowedRecordStatuses) &&
-      op.allowedRecordStatuses.includes('Open') && Array.isArray(op.transitions) &&
-      op.transitions.some((t: { from: string; to: string }) => t?.from === 'Open' && t.to === 'Won');
+      op.allowedRecordStatuses.includes('Open') && Array.isArray(op.transitions);
+    const targets: CloseStatus[] = ['Won', 'Lost'];
+    return granted ? targets.filter(status =>
+      op.transitions.some((t: { from: string; to: string }) => t?.from === 'Open' && t.to === status)) : [];
   }
 
-  async winOpportunity(item: OpportunityDetail, signal: AbortSignal, pipelineId: string | null) {
+  async closeOpportunity(item: OpportunityDetail, status: CloseStatus, rawReason: string,
+      signal: AbortSignal, pipelineId: string | null) {
     validateRecordId(item.id);
-    const expectedVersion = item.winVersion;
-    if (item.status !== 'Open' || !expectedVersion || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+    const expectedVersion = item.version;
+    if (item.status !== 'Open' || !item.actions.includes(status) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
       throw new Error('Invalid transition');
     }
+    const reason = status === 'Lost' ? lossReason(rawReason) : undefined;
+    if (reason === '') return 'invalid';
     const response = await this.request('/api/sales/opportunities/' + item.id + '/status', signal, {
-      method: 'POST', body: JSON.stringify({ expectedVersion, status: 'Won' }),
+      method: 'POST', body: JSON.stringify({ expectedVersion, status, reason }),
     });
+    if (response?.status === 400 && status === 'Lost') return 'invalid';
     if (response?.status === 403) return 'forbidden';
     if (response?.status === 404) return 'missing';
     if (response?.status === 409) return 'conflict';
     if (response?.status !== 200) return 'uncertain';
     const data = await response.json();
-    return data?.id === item.id && data.status === 'Won' && data.version === expectedVersion + 1 &&
+    return data?.id === item.id && data.status === status && data.version === expectedVersion + 1 &&
       (pipelineId === null || pipelineId === data.pipelineId) ? 'saved' : 'uncertain';
   }
 
