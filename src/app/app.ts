@@ -21,6 +21,7 @@ import { Session } from './session';
         <a routerLink="/customers" routerLinkActive="active" ariaCurrentWhenActive="page">Klienci</a>
         @if (session.state() === 'authenticated') {
           <a routerLink="/contacts" routerLinkActive="active" ariaCurrentWhenActive="page">Kontakty</a>
+          <a routerLink="/activities" routerLinkActive="active" ariaCurrentWhenActive="page">Aktywności</a>
           <a routerLink="/search" routerLinkActive="active" ariaCurrentWhenActive="page">Szukaj</a>
         }
       </nav>
