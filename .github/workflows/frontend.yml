@@ -19,6 +19,10 @@ jobs:
       - run: npm ci
       - run: npm run build -- --configuration production
       - run: npm test -- --watch=false
+      - name: Test static runtime image on loopback
+        run: |
+          npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.62.1
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" bash runtime/smoke.sh --browser
 
   local-sign-in:
     runs-on: ubuntu-latest

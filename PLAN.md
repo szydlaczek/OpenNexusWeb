@@ -148,9 +148,13 @@ Require a reason and explicit confirmation when metadata grants Open → Lost. D
 
 Move the four standalone [sales scenarios](e2e/sales.cjs) into one module. [The smoke entry point](dev/smoke.cjs) still controls execution order, browser sessions and fixture cleanup.
 
-### WEB-36 — Reopen a closed opportunity (In review)
+### WEB-36 — Reopen a closed opportunity (Done, [PR #41](https://github.com/szydlaczek/OpenNexusWeb/pull/41))
 
 Confirm Won → Open or Lost → Open from current details when metadata grants both update and reopening. Verify the new version, cleared closing data and stage probability on [fresh reads](dev/README.md#reopening-an-opportunity).
+
+### WEB-37 — Package the static runtime (In review)
+
+Serve the production shell from a non-root image. Check [SPA routes and disabled login](README.md#static-runtime-image) on loopback. A separate PR will verify HTTPS staging identity with fixed same-origin paths and disposable Keycloak.
 
 Deletion and a configurable custom fields UI remain out of scope.
 

@@ -15,6 +15,25 @@ npm start
 
 Open [127.0.0.1:4200](http://127.0.0.1:4200/). At a width of 320 CSS pixels, check that the page fits without horizontal scrolling. Follow **Przejdź do klientów** to `/customers`, check the sign-in prompt, then use **Strona główna** to return and **Klienci** to reopen the screen. Toggle **Tryb ciemny** twice and verify that the colors change and return to the light theme.
 
+## Static runtime image
+
+This image serves the Angular shell only. Sign-in is disabled in the production build. It cannot access CRM data. The existing development login remains restricted to the local development server.
+
+From a clean checkout, build the production assets before packaging them. Docker receives only the selected browser files and the Nginx configuration. No credentials, build arguments or environment configuration are needed.
+
+```sh
+npm ci
+npm run build -- --configuration production
+bash runtime/smoke.sh
+docker build -t opennexus-web:local .
+docker run --rm --read-only --tmpfs /tmp:rw,noexec,nosuid,size=16m --cap-drop ALL \
+  --security-opt no-new-privileges -p 127.0.0.1:8080:8080 opennexus-web:local
+```
+
+Open [Customers](http://127.0.0.1:8080/customers) directly to check the unavailable login message. The non-root server listens on port 8080. It serves the SPA for client routes and returns 404 for missing assets and reserved `/api` and `/auth` paths. The HTTP smoke uses a temporary loopback port and removes its container. CI also runs `bash runtime/smoke.sh --browser` with Playwright and Chrome to verify navigation and the disabled login.
+
+The next PR will cover staging identity on HTTPS with explicit public realm and client settings, fixed same-origin `/auth` and `/api` paths, and tests against disposable Keycloak. Missing or invalid settings must leave authentication disabled. Routing, TLS, publication and deployment are separate work.
+
 ## Verify the workspace
 
 ```sh
