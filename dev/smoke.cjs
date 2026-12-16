@@ -659,13 +659,16 @@ async function check(browser, scenario) {
 
     grant('contacts-only');
     const unexpected = [];
+    const posts = [];
     page.on('request', r => {
       const path = new URL(r.url()).pathname;
-      if (path.startsWith('/api/') && (!path.startsWith('/api/contacts') || r.method() !== 'GET')) {
+      if (r.url() === base + '/api/contacts' && r.method() === 'POST') {
+        posts.push(r.postDataJSON());
+      } else if (path.startsWith('/api/') && (!path.startsWith('/api/contacts') || r.method() !== 'GET')) {
         unexpected.push(path);
       }
     });
-    async function directory(action, number, code = 200) {
+    async function directory(action, number, code = 200, total = 26) {
       const [response] = await Promise.all([
         page.waitForResponse(r => r.url().startsWith(base + '/api/contacts?')), action(),
       ]);
@@ -678,12 +681,12 @@ async function check(browser, scenario) {
         return;
       }
       const result = await response.json();
-      assert.equal(result.totalCount, 26);
-      await visible('Liczba kontaktów: 26 · Strona ' + number);
+      assert.equal(result.totalCount, total);
+      await visible('Liczba kontaktów: ' + total + ' · Strona ' + number);
       assert.equal(page.url(), base + '/contacts');
       assert.deepEqual(await page.locator('li strong').allTextContents(),
         result.items.map(item => item.firstName + ' ' + item.lastName));
-      assert.equal(await page.getByRole('button', { name: 'Dodaj kontakt' }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: /^(Dodaj kontakt|Anuluj dodawanie)$/ }).count(), 1);
       return result.items;
     }
     const firstPage = await directory(() => page.getByRole('link', { name: 'Kontakty', exact: true }).click(), 1);
@@ -704,6 +707,47 @@ async function check(browser, scenario) {
       assert.equal(await page.getByRole('button', { name: 'Edytuj kontakt' }).count(), 0);
       await directory(() => click('Wróć do kontaktów'), 2);
     }
+    assert.equal(posts.length, 0);
+    await click('Dodaj kontakt');
+    await visible('bez przypisania do klienta');
+    const firstName = page.getByLabel('Imię (wymagane)');
+    await firstName.fill('Ada');
+    await page.getByLabel('Nazwisko (wymagane)').fill('Adams');
+    const draft = { firstName: 'Ada', lastName: 'Adams', email: null, phone: null, jobTitle: null, isActive: true };
+    const [denied] = await Promise.all([page.waitForResponse(contactPost), click('Zapisz kontakt')]);
+    assert.equal(denied.status(), 403);
+    await visible('Brak uprawnień do dodania kontaktu');
+    assert.deepEqual(posts, [draft]);
+    assert.deepEqual(await directory(() => click('Odśwież'), 2), secondPage);
+    assert.equal(await firstName.inputValue(), 'Ada');
+    console.log('Standalone contact denial left page two unchanged and retained the draft');
+
+    grant('contacts-creator');
+    const me = await page.request.get('http://127.0.0.1:5080/api/me', {
+      headers: { Authorization: await denied.request().headerValue('authorization') }, maxRedirects: 0,
+    });
+    assert.equal(me.status(), 200);
+    assert.deepEqual((await me.json()).permissions.sort(), ['contacts.create', 'contacts.read']);
+    console.log('Standalone creator permissions confirmed without customer access');
+    const save = page.getByRole('button', { name: 'Zapisz kontakt', exact: true });
+    const [created, refreshed] = await Promise.all([
+      page.waitForResponse(contactPost),
+      directory(() => save.evaluate(button => { button.click(); button.click(); }), 1, 200, 27),
+    ]);
+    assert.equal(created.status(), 201);
+    const record = await created.json();
+    assert.equal(created.headers().location, '/api/contacts/' + record.id);
+    // Database timestamps can have different precision after a round trip.
+    const matches = refreshed.filter(row => row.id === record.id);
+    assert.equal(matches.length, 1);
+    for (const item of [record, matches[0]]) {
+      assert.equal(item.customerId, null);
+      for (const [key, value] of Object.entries(draft)) assert.equal(item[key], value);
+    }
+    await visible('Zapisano kontakt');
+    await directory(() => click('Następna'), 2, 200, 27);
+    assert.deepEqual(posts, [draft, draft]);
+    console.log('Standalone contact 403 unchanged, draft retained, create/read only, single 201 and unlinked page one readback passed');
     grant('deny');
     await directory(() => click('Odśwież'), 2, 403);
     assert.deepEqual(unexpected, []);
@@ -732,6 +776,7 @@ async function check(browser, scenario) {
   }
 })().catch(error => {
   // Browser error details may include callback parameters.
-  console.error('Browser smoke failed', error.name);
+  const line = error.stack?.match(/smoke[.]cjs:(\d+):/)?.[1];
+  console.error('Browser smoke failed', error.name, line ?? 'unknown line');
   process.exitCode = 1;
 });

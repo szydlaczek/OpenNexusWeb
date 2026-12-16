@@ -68,19 +68,21 @@ elif sys.argv[2] == 'hidden-fixture':
 elif sys.argv[2] == 'required-activity-field':
     api('custom-field-definitions', dict(entityType='activities.activity', key='reason', type='Text',
         configuration=dict(label='Reason', required=True)))
-elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'activities-reader', 'activities-writer',
+elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'contacts-creator', 'activities-reader', 'activities-writer',
                      'activities-without-customer', 'writer-fixture', 'field-reader-fixture'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
-    if sys.argv[2] in ('activities-without-customer', 'contacts-only'):
+    if sys.argv[2] in ('activities-without-customer', 'contacts-only', 'contacts-creator'):
         permissions.remove('customers.read')
     if sys.argv[2] in ('activities-writer', 'activities-without-customer'):
         permissions.append('activities.create')
     if sys.argv[2] in ('activities-reader', 'activities-writer', 'activities-without-customer'):
         permissions.append('activities.read')
-    if sys.argv[2] in ('contacts-reader', 'contacts-only'):
+    if sys.argv[2] in ('contacts-reader', 'contacts-only', 'contacts-creator'):
         permissions.append('contacts.read')
+    if sys.argv[2] == 'contacts-creator':
+        permissions.append('contacts.create')
     if sys.argv[2] in ('writer-fixture', 'field-reader-fixture'):
         permissions.extend(['customers.create', 'customers.update'])
     if sys.argv[2] == 'field-reader-fixture':

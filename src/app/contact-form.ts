@@ -29,6 +29,7 @@ async function validationError(response: Response) {
     </button>
     @if (open()) {
       <form [formGroup]="form" (ngSubmit)="save()" [attr.aria-label]="editId() ? 'Edycja kontaktu' : 'Nowy kontakt'">
+        @if (customerId() === null) { <p>Kontakt zostanie zapisany bez przypisania do klienta.</p> }
         <fieldset [disabled]="saving() || conflict()">
           <label>Imię (wymagane)
             <input formControlName="firstName" required maxlength="100" autocomplete="given-name" />
@@ -71,7 +72,7 @@ async function validationError(response: Response) {
   `,
 })
 export class ContactForm {
-  readonly customerId = input.required<string>();
+  readonly customerId = input.required<string | null>();
   readonly editId = input<string>();
   readonly editing = output<void>();
   readonly updated = output<void>();
@@ -109,7 +110,7 @@ export class ContactForm {
 
   protected async load() {
     const id = this.editId();
-    if (!id || this.loading() || this.saving()) return;
+    if (!id || !this.customerId() || this.loading() || this.saving()) return;
     this.loading.set(true);
     this.error.set('');
     const { signal } = this.controller;
@@ -154,7 +155,8 @@ export class ContactForm {
     if (!this.open() || this.saving() || this.loading() || this.conflict()) return;
     const id = this.editId();
     const original = this.original;
-    if (id && !original) return;
+    const customerId = this.customerId();
+    if (id && (!customerId || !original)) return;
     const { firstName, lastName, email, phone, jobTitle, isActive } = this.form.getRawValue();
     if (!firstName.trim() || !lastName.trim() || firstName.length > 100 || lastName.length > 100) {
       this.error.set('Podaj imię i nazwisko (do 100 znaków każde).');
@@ -177,11 +179,14 @@ export class ContactForm {
       };
       const response = id && original
         ? await this.session.updateContact(id, input, original.version, signal)
-        : await this.session.createContact(this.customerId(), input, signal);
+        : customerId === null
+          ? await this.session.createStandaloneContact(input, signal)
+          : await this.session.createContact(customerId, input, signal);
       if (!response || signal.aborted) return;
       if (response.status === 400) this.error.set(await validationError(response));
       else if (response.status === 403) {
         this.error.set(id ? 'Brak uprawnień do edycji kontaktu.' :
+          customerId === null ? 'Brak uprawnień do dodania kontaktu lub zapisu wymaganych pól.' :
           'Brak uprawnień do dodania kontaktu, powiązania klienta lub zapisu wymaganych pól.');
       } else if (id && response.status === 409) {
         this.conflict.set(true);
