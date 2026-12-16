@@ -38,6 +38,102 @@ describe('Sales pipelines', () => {
   const selected = () => page(1, [{ ...row, id }]);
   const scoped = 'http://127.0.0.1:4200/api/sales/opportunities?page=1&pageSize=20&pipelineId=' + id;
 
+  const stageId = '52390558-d28b-4d35-ab42-4e2d4271fc15';
+  const activeRow = { ...row, id, stages: [
+    { id: stageId, name: 'Badanie', isActive: true },
+    { id, name: 'Dawny', isActive: false },
+    { id: 'invalid', name: 'Błędny', isActive: true },
+  ] };
+  const field = (name: string) => root.querySelector<HTMLInputElement | HTMLSelectElement>(`[formControlName="${name}"]`)!;
+  function fill(name: string, value: string) {
+    const control = field(name);
+    control.value = value;
+    control.dispatchEvent(new Event(control.tagName === 'SELECT' ? 'change' : 'input'));
+  }
+  async function draft() {
+    request.mockResolvedValueOnce(page(1, [activeRow, { ...activeRow, isActive: false }, { ...activeRow, stages: activeRow.stages.slice(1) }]));
+    render();
+    await visible('Dodaj szansę');
+    expect(root.querySelectorAll('[aria-label^="Dodaj szansę"]').length).toBe(1);
+    click('Dodaj szansę');
+    await visible('Wybierz etap');
+    const options = (field('stage') as HTMLSelectElement).options;
+    expect([...options].map(option => option.text)).toEqual(['Wybierz etap', 'Badanie']);
+    fill('stage', options[1].value);
+    fill('title', 'Projekt');
+    fill('amount', '999999999999,99');
+  }
+
+  it('rejects invalid amounts and forged stages, sends only the five fields once and separates 201 from list denial', async () => {
+    await draft();
+    for (const amount of ['', '1e3', '-1', '0.001', '1,2.3', '1000000000000.01', 'NaN']) {
+      fill('amount', amount);
+      click('Zapisz szansę');
+    }
+    fill('amount', '999999999999,99');
+    const select = field('stage') as HTMLSelectElement;
+    select.add(new Option('Other', id));
+    fill('stage', id);
+    click('Zapisz szansę');
+    expect(request).toHaveBeenCalledTimes(1);
+    fill('stage', select.options[1].value);
+    request.mockResolvedValueOnce(new Response(null, { status: 201 })).mockResolvedValueOnce(new Response(null, { status: 403 }));
+    click('Zapisz szansę');
+    click('Zapisz szansę');
+    await visible('Brak uprawnień do odczytu szans');
+    expect(root.textContent).toContain('Szansa została zapisana.');
+    expect(request).toHaveBeenCalledTimes(3);
+    expect(request.mock.calls[1][1].method).toBe('POST');
+    expect(JSON.parse(request.mock.calls[1][1].body)).toEqual({
+      title: 'Projekt', stageId, pipelineId: id, amount: 999999999999.99, currency: 'PLN',
+    });
+    expect(request.mock.calls[2][0]).toBe(scoped);
+  });
+
+  it('keeps the draft on 400 and 403 and prevents resubmission after a network failure', async () => {
+    await draft();
+    request.mockResolvedValueOnce(new Response(null, { status: 400 })).mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockRejectedValueOnce(new Error());
+    for (const message of ['Sprawdź dane', 'Brak uprawnień do dodania', 'Nie udało się potwierdzić']) {
+      click('Zapisz szansę');
+      await visible(message);
+      expect(field('title').value).toBe('Projekt');
+      expect(field('amount').value).toBe('999999999999,99');
+    }
+    click('Zapisz szansę');
+    expect(request).toHaveBeenCalledTimes(4);
+    request.mockResolvedValueOnce(page(1, [activeRow]));
+    click('Wróć do lejków');
+    await visible('Dodaj szansę');
+    click('Dodaj szansę');
+    await visible('Wybierz etap');
+    expect(field('title').value).toBe('');
+  });
+
+  it('removes the draft on 401', async () => {
+    await draft();
+    request.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    click('Zapisz szansę');
+    await visible('Sesja wygasła');
+    expect(root.querySelector('form')).toBeNull();
+  });
+
+  it('aborts a pending save on identity change and ignores the old result', async () => {
+    await draft();
+    let finish!: (value: Response) => void;
+    request.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; })).mockResolvedValueOnce(page(1, [], 0));
+    click('Zapisz szansę');
+    client.tokenParsed.tenant_id = 'second';
+    client.onAuthRefreshSuccess();
+    await visible('Brak lejków sprzedaży');
+    expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+    finish(new Response(null, { status: 201 }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(root.querySelector('form')).toBeNull();
+    expect(root.textContent).not.toContain('zapisana');
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
   it('never opens invalid pipeline IDs or passes them as an empty scope', async () => {
     request.mockResolvedValueOnce(page(1, [row, { ...row, id: null }, { ...row, id: '00000000-0000-0000-0000-000000000000' }]));
     render();

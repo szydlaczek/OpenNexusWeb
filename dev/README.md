@@ -53,13 +53,21 @@ Expect exit 0 and the checks below at 320×640. The first Chrome session signs i
 
 ## Sales pipelines
 
-Open **Lejki sprzedaży** after signing in. The view uses only `GET /api/sales/pipelines?page=1&pageSize=20` and subsequent pages. It displays each name, active state and the stage names in response order. The API checks `sales.pipelines.read` independently of opportunity access.
+Open **Lejki sprzedaży** after signing in. The list uses `GET /api/sales/pipelines?page=1&pageSize=20` and subsequent pages. It displays each name, active state and the stage names in response order. The API checks `sales.pipelines.read` independently of opportunity access.
 
 The disposable Chrome smoke checks two pages, tenant isolation and stage order with only pipeline read access. Switching the test role to only `sales.opportunities.read` must yield 403 on refresh and clear the list.
 
 Choose **Pokaż szanse** on a pipeline to open the existing opportunities list. Only the validated pipeline ID goes into the API query. It stays out of the browser address and persistent storage. The API checks `sales.opportunities.read` independently. A denied request never triggers an unfiltered query. **Wróć do lejków** reloads the original pipeline page. **Wszystkie szanse sprzedaży** explicitly opens the unfiltered list. Reloading the browser returns to the pipeline list.
 
 Chrome checks the denial with pipeline access alone, then uses both read permissions to distinguish 21 open opportunities in Demo from the single win in Local 20. It checks the exact requests through paging, status selection, refresh, detail return and clearing.
+
+### Creating an opportunity
+
+Choose **Dodaj szansę** on an active pipeline. Select an active stage from that page, enter a title (up to 200 characters), amount (0 through 1 000 000 000 000, up to two decimal places with a comma or dot) and currency (PLN, EUR, USD, GBP or CHF). The form sends only these three values and the two IDs to `POST /api/sales/opportunities`. The API checks `sales.opportunities.create`, `sales.pipelines.read` and stage availability. Companies requiring custom fields cannot complete this form.
+
+A 201 confirms creation even when the following list read is denied. If the outcome is uncertain, verify the list with someone who has access before trying again. Leaving the form discards the draft.
+
+The disposable Chrome test creates one opportunity in Local 01 without opportunity, customer or contact read access. It then removes create access, checks a denied submission and reads the saved values with the sales reader.
 
 ## Sales opportunities
 

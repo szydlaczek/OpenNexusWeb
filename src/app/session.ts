@@ -46,7 +46,9 @@ interface Page<T> {
   totalCount: number;
 }
 
-export type PipelinePage = Page<{ id: string; name: string; isActive: boolean; stages: string[] }>;
+export type PipelineStage = { id: string; name: string; isActive: boolean };
+export type PipelineRow = { id: string; name: string; isActive: boolean; stages: PipelineStage[] };
+export type PipelinePage = Page<PipelineRow>;
 
 export type OpportunityRow = { id: string; title: string; status: 'Open' | 'Won' | 'Lost' };
 export type OpportunityPage = Page<OpportunityRow>;
@@ -297,20 +299,29 @@ export class Session {
   async pipelines(page: number, signal: AbortSignal) {
     if (!Number.isSafeInteger(page) || page < 1) throw new Error('Invalid page');
     const params = new URLSearchParams({ page: String(page), pageSize: '20' });
-    type Pipeline = { id: string; name: string; isActive: boolean; stages: { name: string }[] };
-    const result = await this.list<Page<Pipeline>>('/api/sales/pipelines', params, page, signal);
+    const result = await this.list<PipelinePage>('/api/sales/pipelines', params, page, signal);
     if (!result || result === 'denied') return result;
     const items = result.items.map(({ id, name, isActive, stages }) => {
       if (typeof name !== 'string' || !name.trim() || typeof isActive !== 'boolean' || !Array.isArray(stages)) {
         throw new Error('Invalid pipeline');
       }
-      const names = stages.map(stage => {
+      const steps = stages.map(stage => {
         if (typeof stage.name !== 'string' || !stage.name.trim()) throw new Error('Invalid stage');
-        return stage.name;
+        return { id: stage.id, name: stage.name, isActive: stage.isActive === true };
       });
-      return { id, name, isActive, stages: names };
+      return { id, name, isActive, stages: steps };
     });
     return { items, page, pageSize: result.pageSize, totalCount: result.totalCount };
+  }
+
+  async createOpportunity(pipeline: PipelineRow, stage: PipelineStage, title: string, amount: number,
+      currency: string, signal: AbortSignal) {
+    validateRecordId(pipeline.id);
+    validateRecordId(stage.id);
+    if (!pipeline.isActive || !stage.isActive || !pipeline.stages.includes(stage)) throw new Error('Invalid stage');
+    return this.request('/api/sales/opportunities', signal, {
+      method: 'POST', body: JSON.stringify({ title, pipelineId: pipeline.id, stageId: stage.id, amount, currency }),
+    });
   }
 
   async opportunities(page: number, status: OpportunityRow['status'] | '', signal: AbortSignal, pipelineId: string | null) {

@@ -84,12 +84,14 @@ elif sys.argv[2] == 'required-activity-field':
 elif sys.argv[2] in ('deny', 'allow', 'contacts-reader', 'contacts-only', 'contacts-creator', 'contacts-editor',
                      'activities-reader', 'activities-completer', 'activities-only', 'activities-writer', 'activities-without-customer',
                      'writer-fixture', 'field-reader-fixture', 'contact-activities-reader', 'contact-activity-creator',
-                     'opportunities-reader', 'pipelines-reader', 'sales-reader'):
+                     'opportunities-reader', 'pipelines-reader', 'sales-reader', 'opportunity-creator'):
     path = 'roles/' + (state / 'role').read_text()
     current = api(path, None, 'GET')
     permissions = [] if sys.argv[2] == 'deny' else ['customers.read']
     if sys.argv[2] in ('activities-completer', 'activities-only', 'activities-without-customer', 'contacts-only', 'contacts-creator', 'contacts-editor'):
         permissions.remove('customers.read')
+    if sys.argv[2] == 'opportunity-creator':
+        permissions = ['sales.opportunities.create', 'sales.pipelines.read']
     if sys.argv[2] == 'sales-reader':
         permissions = ['sales.pipelines.read', 'sales.opportunities.read']
     if sys.argv[2] == 'pipelines-reader':
