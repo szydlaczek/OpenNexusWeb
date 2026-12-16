@@ -35,5 +35,5 @@ echo 'Static runtime passed on loopback: SPA routes, production assets and reser
 
 if [[ ${1:-} == --browser ]]; then
   node runtime/check-browser.cjs "$base"
-  bash runtime/staging-smoke.sh "$image"
+  bash runtime/staging-smoke.sh "$image" "${2:-}"
 fi

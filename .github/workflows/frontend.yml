@@ -19,10 +19,20 @@ jobs:
       - run: npm ci
       - run: npm run build -- --configuration production
       - run: npm test -- --watch=false
-      - name: Test static runtime image on loopback
+      - uses: actions/checkout@v5
+        with:
+          repository: szydlaczek/OpenNexusApi
+          ref: 8e39a55cfdcf2c4499b225c2c7063efcbafdac41
+          path: staging-api
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          global-json-file: staging-api/api/global.json
+      - name: Test runtime images and disposable HTTPS stack on loopback
+        timeout-minutes: 12
         run: |
           npm install --prefix "$RUNNER_TEMP/browser" --ignore-scripts playwright@1.62.1
-          NODE_PATH="$RUNNER_TEMP/browser/node_modules" bash runtime/smoke.sh --browser
+          NODE_PATH="$RUNNER_TEMP/browser/node_modules" bash runtime/smoke.sh --browser staging-api/api
 
   local-sign-in:
     runs-on: ubuntu-latest
