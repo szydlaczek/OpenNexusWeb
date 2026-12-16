@@ -50,7 +50,8 @@ async function checkMembership(page, response, owner) {
 async function check(browser, scenario) {
   const owner = scenario === 'owner';
   const expiry = scenario === 'expiry';
-  const page = await browser.newPage({ timezoneId: 'Europe/Warsaw', viewport: { width: 320, height: 640 } });
+  const context = await browser.newContext({ timezoneId: 'Europe/Warsaw', viewport: { width: 320, height: 640 } });
+  const page = await context.newPage();
   const click = name => page.getByRole('button', { name, exact: true }).click();
   const visible = text => page.getByText(text).first().waitFor();
   const customers = status => page.waitForResponse(response =>
@@ -72,7 +73,7 @@ async function check(browser, scenario) {
 
   if (!expiry) await checkMembership(page, response, owner);
   if (owner) {
-    const docs = await page.context().newPage();
+    const docs = await context.newPage();
     const [spec] = await Promise.all([
       docs.waitForResponse('http://127.0.0.1:5080/openapi/v1.json'),
       docs.goto('http://127.0.0.1:5080/swagger'),
@@ -90,7 +91,7 @@ async function check(browser, scenario) {
     await visible('Demo Web');
     await click('Wyloguj się');
     await visible('Zaloguj się, aby');
-    await page.close();
+    await context.close();
     return;
   }
   if (expiry) {
