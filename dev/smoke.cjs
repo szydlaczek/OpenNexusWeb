@@ -94,6 +94,8 @@ async function checkPipelines(page, click, visible) {
   console.log('Pipelines read only: isolation, pagination, stage order and revocation passed');
 }
 
+const opportunityOperations = base + '/api/metadata/entities/sales.opportunity/operations';
+
 async function checkPipelineScope(page, click, visible) {
   const pipelines = base + '/api/sales/pipelines?page=';
   const opportunities = base + '/api/sales/opportunities';
@@ -141,6 +143,7 @@ async function checkPipelineScope(page, click, visible) {
   await visible('Liczba szans: 21 · Strona 2 z 2');
   await get(next, () => click('Odśwież'));
   await get(opportunities + '/' + deal.id, () => click('Otwórz szansę Demo deal 21'));
+  expected.push(['GET', opportunityOperations]);
   await page.getByRole('heading', { name: deal.title, exact: true }).waitFor();
   await get(next, () => click('Wróć do szans sprzedaży'));
   await visible('Liczba szans: 21 · Strona 2 z 2');
@@ -222,6 +225,86 @@ async function checkOpportunityCreation(page, click, visible) {
   assert.equal(writes.length, 2);
   page.off('request', track);
   console.log('Opportunity creation: one POST, active stage, 201 with list denial, revoked create 403 and persisted values passed');
+}
+
+async function checkWin(page, click, visible) {
+  const endpoint = base + '/api/sales/opportunities';
+  const list = endpoint + '?page=1&pageSize=20';
+  const filtered = list + '&status=Open';
+  const writes = [];
+  const track = request => {
+    if (request.url().startsWith(base + '/api/') && request.method() !== 'GET') writes.push(request);
+  };
+  grant('win-fixture');
+  grant('opportunity-updater');
+  page.on('request', track);
+  const [initial] = await Promise.all([
+    page.waitForResponse(list), page.getByRole('link', { name: 'Szanse sprzedaży', exact: true }).click(),
+  ]);
+  const headers = { Authorization: await initial.request().headerValue('authorization') };
+  const profile = await page.request.get('http://127.0.0.1:5080/api/me', { headers, maxRedirects: 0 });
+  assert.deepEqual((await profile.json()).permissions.sort(), ['sales.opportunities.read', 'sales.opportunities.update']);
+  await visible('Linked sale');
+  const [open] = await Promise.all([
+    page.waitForResponse(filtered), page.getByRole('combobox', { name: 'Status' }).selectOption('Open'),
+  ]);
+  const rows = (await open.json()).items;
+  const linked = rows.find(row => row.title === 'Linked sale');
+  const other = rows.find(row => row.title === 'Demo deal 1');
+  const url = item => endpoint + '/' + item.id;
+  const confirm = page.getByRole('button', { name: 'Potwierdź wygraną', exact: true });
+  async function prepare(item, action) {
+    const [read] = await Promise.all([page.waitForResponse(url(item)), action()]);
+    await click('Oznacz jako wygraną');
+    await confirm.waitFor();
+    return read.json();
+  }
+  async function submit(item, status) {
+    const [response] = await Promise.all([page.waitForResponse(url(item) + '/status'), confirm.dblclick()]);
+    assert.equal(response.status(), status);
+    assert.equal(response.request().method(), 'POST');
+    assert.deepEqual(response.request().postDataJSON(), { status: 'Won', expectedVersion: item.version });
+  }
+  const before = await prepare(linked, () => click('Otwórz szansę Linked sale'));
+  assert.ok(before.contactId && before.customerId && before.stageId && before.pipelineId);
+  assert.equal(before.description, 'Keep this description');
+  assert.equal(before.customFields.marker, 'retain');
+  grant('opportunities-reader');
+  await submit(before, 403);
+  await visible('Brak uprawnień do oznaczenia');
+  assert.equal(await page.locator('main h2, main .description, main time').count(), 0);
+  grant('opportunity-updater');
+  const fresh = await prepare(linked, () => click('Odśwież szczegóły'));
+  assert.deepEqual(fresh, before);
+  assert.equal(writes.length, 1);
+  const [readback] = await Promise.all([page.waitForResponse(url(linked)), submit(fresh, 200)]);
+  await visible('Status: Wygrana');
+  const after = await readback.json();
+  assert.equal(after.status, 'Won');
+  assert.equal(after.version, before.version + 1);
+  assert.ok(after.closedAt);
+  assert.equal(after.probability, 100);
+  for (const key of ['id', 'title', 'description', 'pipelineId', 'stageId', 'customerId', 'contactId',
+    'amount', 'currency', 'customFields', 'expectedCloseOn']) assert.deepEqual(after[key], before[key]);
+  assert.equal(writes.length, 2);
+  const [back] = await Promise.all([page.waitForResponse(filtered), click('Wróć do szans sprzedaży')]);
+  assert.ok(!(await back.json()).items.some(item => item.id === linked.id));
+  await visible('Demo deal 1');
+  assert.equal(await page.getByRole('combobox', { name: 'Status' }).inputValue(), 'Open');
+  const stale = await prepare(other, () => click('Otwórz szansę Demo deal 1'));
+  const concurrent = await page.request.post(url(other) + '/status', {
+    headers, maxRedirects: 0, data: { status: 'Won', expectedVersion: stale.version },
+  });
+  assert.equal(concurrent.status(), 200);
+  await submit(stale, 409);
+  await visible('Szansa uległa zmianie');
+  assert.equal(await confirm.count(), 0);
+  const [latest] = await Promise.all([page.waitForResponse(url(other)), click('Odśwież szczegóły')]);
+  await visible('Status: Wygrana');
+  assert.equal((await latest.json()).version, stale.version + 1);
+  assert.equal(writes.length, 3);
+  page.off('request', track);
+  console.log('Opportunity win: independent grants, revoked update, single POST, linked values, filtered return and 409 passed');
 }
 
 async function check(browser, scenario) {
@@ -496,7 +579,7 @@ async function check(browser, scenario) {
     page.off('request', track);
     assert.deepEqual(requests, [
       url(1), url(2), url(1, 'Won'), url(1, 'Lost'), url(1), url(1, 'Open'), url(2, 'Open'), url(2, 'Open'),
-      detailUrl, url(2, 'Open'), detailUrl, url(1),
+      detailUrl, opportunityOperations, url(2, 'Open'), detailUrl, url(1),
     ].map(path => ['GET', path]));
     console.log('Opportunities read only, two isolated pages, no related requests and revoked 403 passed');
     await checkPipelineScope(page, click, visible);
@@ -507,6 +590,13 @@ async function check(browser, scenario) {
   await Promise.all([customers(200), page.getByRole('link', { name: 'Klienci', exact: true }).click()]);
   await visible('Demo Web');
   grant('contacts-fixture');
+  try {
+    await checkWin(page, click, visible);
+  } finally {
+    grant('allow');
+  }
+  await Promise.all([customers(200), page.getByRole('link', { name: 'Klienci', exact: true }).click()]);
+  await visible('Demo Web');
   grant('contacts-reader');
   try {
     const [list] = await Promise.all([customers(200), click('Odśwież')]);

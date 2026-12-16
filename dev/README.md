@@ -77,6 +77,12 @@ The disposable isolation fixture creates 21 open opportunities and one win in th
 
 Use **Otwórz** to read a fresh opportunity by ID with the same read grant. The description is plain text and the expected closing date is a calendar day independent of the browser time zone. **Wróć do szans sprzedaży** requests the same page again. The smoke opens the last open opportunity on page two, checks a foreign ID directly for 404 and revokes access before reopening the row.
 
+### Marking an opportunity as won
+
+Open an opportunity, choose **Oznacz jako wygraną** and review the confirmation before selecting **Potwierdź wygraną**. The action requires an open record with a valid version and a granted Open → Won transition from `GET /api/metadata/entities/sales.opportunity/operations`. The API checks `sales.opportunities.update` on `POST /api/sales/opportunities/{id}/status`. A conflict requires a fresh read and a new decision. Returning to the list retains the page, status filter and pipeline selection.
+
+The disposable Chrome test uses only opportunity read and update access. It checks revocation, a double click, persisted links and custom data, the new version and a conflict caused by another request closing a second opportunity.
+
 ## Contact creation
 
 For a standalone contact, choose **Kontakty** in the main navigation, then **Dodaj kontakt**. The form omits `customerId` and never requests a customer. In the disposable smoke, a Reader with only `contacts.read` gets 403 and keeps the draft. The local `contacts-creator` fixture grants only `contacts.create` and `contacts.read`. Submitting the same draft twice quickly must produce one POST, one 201 and one unlinked record on the refreshed first page for the test surname.

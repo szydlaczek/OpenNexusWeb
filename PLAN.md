@@ -132,9 +132,13 @@ Open “Lejki sprzedaży” with `sales.pipelines.read`. Page through pipeline n
 
 Select a pipeline on the current page. Keep its validated ID in memory and request opportunities with `pipelineId` and the independent `sales.opportunities.read` permission. Preserve the selection across paging, status changes, refresh and detail return. [Verify isolation and explicit clearing](dev/README.md#sales-pipelines).
 
-### WEB-32 — Create an opportunity in an active pipeline (In review)
+### WEB-32 — Create an opportunity in an active pipeline (Done, [PR #37](https://github.com/szydlaczek/OpenNexusWeb/pull/37))
 
 Choose an active stage from the current pipeline page and submit a title, amount and currency. Keep the draft after validation or permission errors. Show a confirmed creation independently of access to the refreshed list. [Test creation and revoked access](dev/README.md#creating-an-opportunity).
+
+### WEB-33 — Mark an open opportunity as won (In review)
+
+Confirm a win from current details when operation metadata advertises the transition. Send only the version and Won status. Reload details after success and require fresh review after conflicts. [Verify permissions and persisted data](dev/README.md#marking-an-opportunity-as-won).
 
 Deletion and a configurable custom fields UI remain out of scope.
 

@@ -15,7 +15,11 @@
     "target": "http://127.0.0.1:5080",
     "followRedirects": false
   },
-  "^/api/sales/opportunities/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$": {
+  "^/api/metadata/entities/sales[.]opportunity/operations$": {
+    "target": "http://127.0.0.1:5080",
+    "followRedirects": false
+  },
+  "^/api/sales/opportunities/[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}(?:/status)?$": {
     "target": "http://127.0.0.1:5080",
     "followRedirects": false
   },

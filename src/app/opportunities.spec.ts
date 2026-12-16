@@ -55,6 +55,92 @@ describe('Sales opportunities', () => {
   const detail = { ...selected, title: 'Aktualna', status: 'Won', expectedCloseOn: '2028-02-29',
     description: '<b>Opis</b>\nTekst' };
 
+  const transition = {
+    key: 'transition', isGranted: true, httpMethod: 'POST', route: '/api/sales/opportunities/{id}/status',
+    expectedVersionLocation: 'body.expectedVersion', requiredPermissions: ['sales.opportunities.update'],
+    allowedRecordStatuses: ['Open', 'Won', 'Lost'], transitions: [{ from: 'Open', to: 'Won' }],
+    conditionalPermissions: [{ condition: 'reopening', isGranted: false }],
+  };
+  const metadata = (operations: object[] = [transition]) =>
+    Response.json({ entityType: 'sales.opportunity', scope: 'entity', operations });
+
+  async function confirm() {
+    request.mockResolvedValueOnce(page(1, [selected]))
+      .mockResolvedValueOnce(Response.json({ ...selected, version: 5 })).mockResolvedValueOnce(metadata());
+    render();
+    await visible('Oferta');
+    click('Otwórz');
+    await visible('Oznacz jako wygraną');
+    click('Oznacz jako wygraną');
+    await visible('Potwierdź wygraną');
+    expect(request).toHaveBeenCalledTimes(3);
+  }
+
+  it('requires explicit confirmation and reads back the won opportunity after one POST', async () => {
+    await confirm();
+    click('Anuluj');
+    await visible('Oznacz jako wygraną');
+    click('Oznacz jako wygraną');
+    await visible('Potwierdź wygraną');
+    const won = { ...detail, version: 6 };
+    request.mockResolvedValueOnce(Response.json(won)).mockResolvedValueOnce(Response.json(won));
+    click('Potwierdź wygraną');
+    click('Potwierdź wygraną');
+    await visible('Status: Wygrana');
+    expect(root.textContent).not.toContain('Oznacz jako');
+    expect(request.mock.calls[3][0]).toBe(request.mock.calls[1][0] + '/status');
+    expect(request.mock.calls[3][1].method).toBe('POST');
+    expect(JSON.parse(request.mock.calls[3][1].body)).toEqual({ expectedVersion: 5, status: 'Won' });
+    expect(request.mock.calls[4][0]).toBe(request.mock.calls[1][0]);
+    expect(request).toHaveBeenCalledTimes(5);
+  });
+
+  it.each([[403, 'Brak uprawnień'], [404, 'niedostępna'], [409, 'uległa zmianie'],
+    [401, 'Sesja wygasła'], [500, 'potwierdzić zapisu']] as const)('clears data and never retries on %i', async (status, message) => {
+    await confirm();
+    request.mockResolvedValueOnce(new Response(null, { status }));
+    click('Potwierdź wygraną');
+    await visible(message);
+    expect(root.textContent).not.toMatch(/Oferta|Oznacz jako|Potwierdź wygraną/);
+    expect(request).toHaveBeenCalledTimes(4);
+    if (status === 409) {
+      request.mockResolvedValueOnce(Response.json({ ...selected, version: 6 })).mockResolvedValueOnce(metadata());
+      click('Odśwież szczegóły');
+      await visible('Oznacz jako wygraną');
+      expect(root.textContent).not.toContain('Potwierdź wygraną');
+      expect(request).toHaveBeenCalledTimes(6);
+    }
+  });
+
+  it.each([
+    [transition, transition], [{ ...transition, isGranted: false }],
+    [{ ...transition, transitions: [{ from: 'Won', to: 'Open' }] }],
+    [{ ...transition, route: '/api/other' }],
+  ].map(operations => ({ operations })))('requires an unambiguous granted Open to Won operation %#', async ({ operations }) => {
+    request.mockResolvedValueOnce(page(1, [selected])).mockResolvedValueOnce(Response.json({ ...selected, version: 5 }))
+      .mockResolvedValueOnce(metadata(operations));
+    render();
+    await visible('Oferta');
+    click('Otwórz');
+    await visible('Status: Otwarta');
+    expect(root.textContent).not.toContain('Oznacz jako');
+  });
+
+  it('aborts a pending win on tenant change and ignores its response', async () => {
+    await confirm();
+    let finish!: (response: Response) => void;
+    request.mockReturnValueOnce(new Promise<Response>(resolve => { finish = resolve; })).mockResolvedValueOnce(page(1, [], 0));
+    click('Potwierdź wygraną');
+    client.tokenParsed.tenant_id = 'second';
+    client.onAuthRefreshSuccess();
+    await visible('Brak szans sprzedaży');
+    expect(request.mock.calls[3][1].signal.aborted).toBe(true);
+    finish(Response.json({ ...detail, version: 6 }));
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(request).toHaveBeenCalledTimes(5);
+    expect(root.querySelector('h2')).toBeNull();
+  });
+
   function select(status: string) {
     const filter = root.querySelector('select')!;
     filter.value = status;
