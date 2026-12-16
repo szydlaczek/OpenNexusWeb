@@ -52,10 +52,10 @@ export type PipelinePage = Page<PipelineRow>;
 
 export type OpportunityRow = { id: string; title: string; status: 'Open' | 'Won' | 'Lost' };
 export type OpportunityPage = Page<OpportunityRow>;
-export type CloseStatus = 'Won' | 'Lost';
+export type OpportunityStatus = OpportunityRow['status'];
 export type OpportunityDetail = OpportunityRow & {
   version: number;
-  actions: CloseStatus[];
+  actions: OpportunityStatus[];
   lostReason: string | null;
   description: string | null;
   expectedCloseOn: string | null;
@@ -369,16 +369,16 @@ export class Session {
     }
     const row = opportunityRow(data);
     const lostReason = row.status === 'Lost' && typeof data.lostReason === 'string' ? data.lostReason : null;
-    let actions: CloseStatus[] = [];
-    if (row.status === 'Open' && Number.isSafeInteger(data.version) && data.version > 0) {
-      const allowed = await this.closeActions(signal).catch(() => []);
+    let actions: OpportunityStatus[] = [];
+    if (Number.isSafeInteger(data.version) && data.version > 0) {
+      const allowed = await this.statusActions(row.status, signal).catch(() => []);
       if (allowed === 'denied') return 'denied';
       actions = allowed;
     }
     return { ...row, description, expectedCloseOn, version: data.version, actions, lostReason };
   }
 
-  private async closeActions(signal: AbortSignal): Promise<CloseStatus[] | 'denied'> {
+  private async statusActions(from: OpportunityStatus, signal: AbortSignal): Promise<OpportunityStatus[] | 'denied'> {
     const response = await this.request('/api/metadata/entities/sales.opportunity/operations', signal);
     if (response?.status === 403) return 'denied' as const;
     if (response?.status !== 200) return [];
@@ -390,17 +390,26 @@ export class Session {
       op.route === '/api/sales/opportunities/{id}/status' && op.expectedVersionLocation === 'body.expectedVersion' &&
       Array.isArray(op.requiredPermissions) && op.requiredPermissions.length === 1 &&
       op.requiredPermissions[0] === 'sales.opportunities.update' && Array.isArray(op.allowedRecordStatuses) &&
-      op.allowedRecordStatuses.includes('Open') && Array.isArray(op.transitions);
-    const targets: CloseStatus[] = ['Won', 'Lost'];
-    return granted ? targets.filter(status =>
-      op.transitions.some((t: { from: string; to: string }) => t?.from === 'Open' && t.to === status)) : [];
+      op.allowedRecordStatuses.includes(from) && Array.isArray(op.transitions);
+    if (!granted) return [];
+    const permits = (to: OpportunityStatus) => op.transitions.some(
+      (t: { from: string; to: string }) => t?.from === from && t.to === to);
+    if (from === 'Open') return (['Won', 'Lost'] as const).filter(permits);
+    const conditions = op.conditionalPermissions;
+    if (!permits('Open') || !Array.isArray(conditions) || conditions.length !== 1) return [];
+    const [condition] = conditions;
+    return condition?.condition === 'reopening' && condition.isGranted === true &&
+      Array.isArray(condition.requiredPermissions) && condition.requiredPermissions.length === 1 &&
+      condition.requiredPermissions[0] === 'sales.pipelines.read' ? ['Open'] : [];
   }
 
-  async closeOpportunity(item: OpportunityDetail, status: CloseStatus, rawReason: string,
+  async transitionOpportunity(item: OpportunityDetail, status: OpportunityStatus, rawReason: string,
       signal: AbortSignal, pipelineId: string | null) {
     validateRecordId(item.id);
     const expectedVersion = item.version;
-    if (item.status !== 'Open' || !item.actions.includes(status) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
+    const validChange = item.status === 'Open' ? status === 'Won' || status === 'Lost' :
+      (item.status === 'Won' || item.status === 'Lost') && status === 'Open';
+    if (!validChange || !item.actions.includes(status) || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) {
       throw new Error('Invalid transition');
     }
     const reason = status === 'Lost' ? lossReason(rawReason) : undefined;
@@ -408,6 +417,7 @@ export class Session {
     const response = await this.request('/api/sales/opportunities/' + item.id + '/status', signal, {
       method: 'POST', body: JSON.stringify({ expectedVersion, status, reason }),
     });
+    if (response?.status === 400 && status === 'Open') return 'rejected';
     if (response?.status === 400 && status === 'Lost') return 'invalid';
     if (response?.status === 403) return 'forbidden';
     if (response?.status === 404) return 'missing';

@@ -234,7 +234,7 @@ async function checkClosing({ page, click, visible, base, grant }) {
     assert.equal(before.customFields.marker, 'retain');
     grant('opportunities-reader');
     await submit(before, 403, target);
-    await visible('Brak uprawnień do oznaczenia');
+    await visible('Brak uprawnień do zmiany statusu');
     assert.equal(await page.locator('main h2, main .description, main time, main textarea').count(), 0);
     grant('opportunity-updater');
     const fresh = await prepare(linked, () => click('Odśwież szczegóły'), target);
@@ -282,6 +282,97 @@ async function checkClosing({ page, click, visible, base, grant }) {
   assert.equal(writes.length, 5);
   page.off('request', track);
   console.log('Opportunity win: independent grants, revoked update, single POST, linked values, filtered return and 409 passed');
+  assert.equal(await page.getByRole('button', { name: 'Otwórz ponownie', exact: true }).count(), 0);
+  await checkReopening({ page, click, visible, grant, endpoint, list, headers });
+}
+
+async function checkReopening({ page, click, visible, grant, endpoint, list, headers }) {
+  grant('opportunity-reopener');
+  const traffic = [];
+  const expected = [];
+  const track = request => {
+    if (request.method() !== 'GET' || request.url().includes('/api/sales/pipelines')) traffic.push(request.url());
+  };
+  page.on('request', track);
+  const filter = page.getByRole('combobox', { name: 'Status' });
+  const back = status => Promise.all([
+    page.waitForResponse(list + '&status=' + status), click('Wróć do szans sprzedaży'),
+  ]);
+  const select = async status => {
+    const [response] = await Promise.all([
+      page.waitForResponse(list + '&status=' + status), filter.selectOption(status),
+    ]);
+    return (await response.json()).items;
+  };
+  const path = item => endpoint + '/' + item.id;
+  async function prepare(item, reload = false) {
+    const [response] = await Promise.all([
+      page.waitForResponse(path(item)), click(reload ? 'Odśwież szczegóły' : 'Otwórz szansę ' + item.title),
+    ]);
+    await click('Otwórz ponownie');
+    await visible('Potwierdź ponowne otwarcie');
+    return response.json();
+  }
+  const confirm = page.getByRole('button', { name: 'Potwierdź ponowne otwarcie', exact: true });
+  const body = item => ({ expectedVersion: item.version, status: 'Open' });
+  async function submit(item, status) {
+    expected.push(path(item) + '/status');
+    const [response] = await Promise.all([page.waitForResponse(path(item) + '/status'), confirm.dblclick()]);
+    assert.equal(response.status(), status);
+    assert.equal(response.request().method(), 'POST');
+    assert.deepEqual(response.request().postDataJSON(), body(item));
+  }
+
+  await back('Open');
+  const won = await select('Won');
+  const inactive = await prepare(won.find(item => item.title === 'Demo deal 22'));
+  await submit(inactive, 400);
+  await visible('Nie otwarto szansy');
+  const [unchanged] = await Promise.all([page.waitForResponse(path(inactive)), click('Odśwież szczegóły')]);
+  await visible('Status: Wygrana');
+  assert.deepEqual(await unchanged.json(), inactive);
+  await back('Won');
+
+  const concurrent = await prepare(won.find(item => item.title === 'Demo deal 1'));
+  const competing = await page.request.post(path(concurrent) + '/status', {
+    headers, maxRedirects: 0, data: body(concurrent),
+  });
+  assert.equal(competing.status(), 200);
+  await submit(concurrent, 409);
+  await visible('Szansa uległa zmianie');
+  assert.equal(await confirm.count(), 0);
+  await click('Odśwież szczegóły');
+  await visible('Status: Otwarta');
+  await back('Won');
+
+  const linked = await prepare(won.find(item => item.title === 'Linked sale'));
+  grant('opportunity-updater');
+  await submit(linked, 403);
+  await visible('Brak uprawnień do zmiany statusu');
+  assert.equal(await page.locator('main h2, main .description').count(), 0);
+  grant('opportunity-reopener');
+  for (const status of ['Won', 'Lost']) {
+    const before = status === 'Won' ? await prepare(linked, true) : await prepare((await select('Lost'))[0]);
+    assert.equal(before.status, status);
+    assert.ok(before.closedAt);
+    if (status === 'Lost') assert.ok(before.lostReason);
+    const [read] = await Promise.all([page.waitForResponse(path(before)), submit(before, 200)]);
+    await visible('Status: Otwarta');
+    const after = await read.json();
+    assert.equal(after.status, 'Open');
+    assert.equal(after.version, before.version + 1);
+    assert.equal(after.closedAt, null);
+    assert.equal(after.lostReason, null);
+    assert.equal(after.probability, 50); // Initial stage in the disposable Demo pipeline
+    for (const key of ['id', 'title', 'description', 'pipelineId', 'stageId', 'customerId', 'contactId',
+      'amount', 'currency', 'customFields', 'expectedCloseOn']) assert.deepEqual(after[key], before[key]);
+    assert.equal(await page.locator('main .lost-reason').count(), 0);
+    const [filtered] = await back(status);
+    assert.ok(!(await filtered.json()).items.some(row => row.id === before.id));
+  }
+  page.off('request', track);
+  assert.deepEqual(traffic, expected);
+  console.log('Opportunity reopening: both outcomes, independent grants, 400, 403, 409 and stage probability passed');
 }
 
 module.exports = { checkPipelines, checkPipelineScope, checkOpportunityCreation, checkClosing };
