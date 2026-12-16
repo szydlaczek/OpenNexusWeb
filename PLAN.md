@@ -140,9 +140,13 @@ Choose an active stage from the current pipeline page and submit a title, amount
 
 Confirm a win from current details when operation metadata advertises the transition. Send only the version and Won status. Reload details after success and require fresh review after conflicts. [Verify permissions and persisted data](dev/README.md#marking-an-opportunity-as-won).
 
-### WEB-34 — Mark an open opportunity as lost (In review)
+### WEB-34 — Mark an open opportunity as lost (Done, [PR #39](https://github.com/szydlaczek/OpenNexusWeb/pull/39))
 
 Require a reason and explicit confirmation when metadata grants Open → Lost. Display the saved reason as text only on fresh detail reads. [Check validation, revocation and linked data](dev/README.md#marking-an-opportunity-as-lost).
+
+### WEB-35 — Organize sales smoke tests (In review)
+
+Move the four standalone [sales scenarios](e2e/sales.cjs) into one module. [The smoke entry point](dev/smoke.cjs) still controls execution order, browser sessions and fixture cleanup.
 
 Deletion and a configurable custom fields UI remain out of scope.
 
