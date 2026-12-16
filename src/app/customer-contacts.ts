@@ -1,17 +1,19 @@
-import { Component, DestroyRef, inject, input, output, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, input, output, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
+import { ContactForm } from './contact-form';
 import { ContactPage, Session } from './session';
 
 @Component({
   selector: 'app-customer-contacts',
-  imports: [AvButton, AvMessage],
+  imports: [AvButton, AvMessage, ContactForm],
   styleUrl: './customers.scss',
   styles: ':host { width: 100%; }',
   template: `
     <section>
-      <button avButton variant="secondary" (click)="closed.emit()">Wróć do klientów</button>
+      <button avButton variant="secondary" [disabled]="editor.saving()" (click)="closed.emit()">Wróć do klientów</button>
       <h2>Kontakty — {{ customer().name }}</h2>
+      <app-contact-form #editor [customerId]="customer().id" (created)="load(1)" />
       @let result = page();
       @if (result === null) {
         <p role="status">Pobieranie kontaktów…</p>
@@ -61,6 +63,10 @@ export class CustomerContacts {
   private current = 1;
 
   constructor() {
+    const revision = this.session.identityRevision();
+    effect(() => {
+      if (this.session.identityRevision() !== revision) this.closed.emit();
+    });
     inject(DestroyRef).onDestroy(() => this.request?.abort());
   }
 

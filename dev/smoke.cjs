@@ -71,6 +71,7 @@ async function check(browser, scenario) {
   assert.equal(page.url(), base + '/customers');
   console.log('Anonymous 401, email sign-in and isolated customer list 200 passed');
 
+  const contactPost = r => r.url() === base + '/api/contacts' && r.request().method() === 'POST';
   if (!expiry) await checkMembership(page, response, owner);
   if (owner) {
     const docs = await context.newPage();
@@ -89,6 +90,48 @@ async function check(browser, scenario) {
     await page.getByRole('button', { name: 'Zapisz', exact: true }).waitFor();
     await click('Anuluj');
     await visible('Demo Web');
+    const customerId = (await response.json()).items[0].id;
+    await click('Kontakty klienta Demo Web');
+    await visible('Ten klient nie ma jeszcze kontaktów');
+    await click('Dodaj kontakt');
+    await page.getByLabel('Imię (wymagane)').fill('Maria');
+    await page.getByLabel('Nazwisko (wymagane)').fill('Zima');
+    const email = page.getByLabel('E-mail', { exact: true });
+    await email.fill('invalid');
+    const [invalid] = await Promise.all([page.waitForResponse(contactPost), click('Zapisz kontakt')]);
+    assert.equal(invalid.status(), 400);
+    await visible('Podaj poprawny adres e-mail');
+    await email.fill('maria@example.test');
+    await page.getByLabel('Telefon').fill('123456789');
+    await page.getByLabel('Stanowisko').fill('Dyrektor');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    let writes = 0;
+    page.on('request', r => {
+      if (r.url() === base + '/api/contacts' && r.method() === 'POST') writes++;
+    });
+    const [created, refreshed] = await Promise.all([
+      page.waitForResponse(contactPost),
+      page.waitForResponse(r => r.url().startsWith(base + '/api/contacts?')),
+      page.getByRole('button', { name: 'Zapisz kontakt' }).evaluate(button => {
+        button.click();
+        button.click();
+      }),
+    ]);
+    assert.equal(created.status(), 201);
+    assert.deepEqual(created.request().postDataJSON(), {
+      customerId, firstName: 'Maria', lastName: 'Zima', email: 'maria@example.test',
+      phone: '123456789', jobTitle: 'Dyrektor', isActive: true,
+    });
+    const record = await created.json();
+    assert.equal(created.headers().location, '/api/contacts/' + record.id);
+    assert.equal(record.customerId, customerId);
+    const contacts = await refreshed.json();
+    assert.equal(contacts.totalCount, 1);
+    assert.equal(contacts.items[0].id, record.id);
+    await visible('Zapisano kontakt');
+    await visible('Maria Zima');
+    assert.equal(writes, 1);
+    console.log('Owner contact validation 400, single 201 with Location and customer readback passed');
     await click('Wyloguj się');
     await visible('Zaloguj się, aby');
     await context.close();
@@ -141,16 +184,28 @@ async function check(browser, scenario) {
       assert.equal(response.status(), 200);
       const result = await response.json();
       assert.ok(result.items.every(item => item.customerId === customer.id));
-      assert.equal(result.totalCount, customer === demo ? 21 : 1);
+      assert.equal(result.totalCount, customer === demo ? 22 : 1);
       await visible('Liczba kontaktów: ' + result.totalCount + ' · Strona ' + number);
       assert.deepEqual(await page.locator('li strong').allTextContents(), names);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     }
     await contacts('Kontakty klienta Demo Web', demo, 1,
       Array.from({ length: 20 }, (_, i) => 'Anna Test ' + String(i + 1).padStart(2, '0')));
-    await contacts('Następna', demo, 2, ['Anna Test 21']);
+    await contacts('Następna', demo, 2, ['Anna Test 21', 'Maria Zima']);
     await back();
     await contacts('Kontakty klienta Second Web', second, 1, ['Jan Drugi']);
+
+    await click('Dodaj kontakt');
+    await page.getByLabel('Imię (wymagane)').fill('Jan');
+    await page.getByLabel('Nazwisko (wymagane)').fill('Szkic');
+    const [denied] = await Promise.all([page.waitForResponse(contactPost), click('Zapisz kontakt')]);
+    assert.equal(denied.status(), 403);
+    assert.equal(denied.request().postDataJSON().customerId, second.id);
+    await visible('Brak uprawnień do dodania kontaktu');
+    await contacts('Odśwież', second, 1, ['Jan Drugi']);
+    assert.equal(await page.getByLabel('Nazwisko (wymagane)').inputValue(), 'Szkic');
+    await click('Anuluj dodawanie');
+    console.log('Reader contact creation denied, draft kept and list unchanged');
 
     // Probe the foreign fixture directly with the same local Reader session.
     const foreign = readFileSync(state + '/foreign-customer', 'utf8');

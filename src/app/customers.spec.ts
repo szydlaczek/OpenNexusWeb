@@ -124,10 +124,118 @@ describe('Customers list', () => {
       await expect(session.createActivity(value as string, {
         kind: 'Task', status: 'Planned', subject: 'x', description: null, dueAt: null,
       }, signal)).rejects.toThrow();
+      await expect(session.createContact(value as string, {
+        firstName: 'Jan', lastName: 'Test', email: null, phone: null, jobTitle: null, isActive: true,
+      }, signal)).rejects.toThrow();
       await expect(session.contacts(value as string, 1, signal)).rejects.toThrow();
       await expect(session.activities(value as string, 1, '', '', signal)).rejects.toThrow();
     }
     expect(fetchPage).not.toHaveBeenCalled();
+  });
+
+  async function contactDraft() {
+    fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(contacts());
+    await openContacts();
+    await visible('Anna Test');
+    click('Dodaj kontakt');
+    await visible('Zapisz kontakt');
+    const [first, last] = root.querySelectorAll<HTMLInputElement>('form input');
+    for (const [control, value] of [[first, ' Jan '], [last, ' Nowy ']] as const) {
+      control.value = value;
+      control.dispatchEvent(new Event('input'));
+    }
+  }
+
+  it('never copies the draft to another customer', async () => {
+    await contactDraft();
+    const other = '20000000-0000-4000-8000-000000000002';
+    fetchPage.mockResolvedValueOnce(Response.json({
+      items: [{ id: other, name: 'Other', status: 'Lead' }], page: 1, pageSize: 20, totalCount: 1,
+    })).mockResolvedValueOnce(contacts(other));
+    click('Wróć do klientów');
+    await visible('Other');
+    click('Kontakty');
+    await visible('Dodaj kontakt');
+    expect(root.querySelector('form')).toBeNull();
+    click('Dodaj kontakt');
+    await visible('Zapisz kontakt');
+    expect(root.querySelector('input')!.value).toBe('');
+    expect(fetchPage.mock.calls.every(([, init]) => init.method !== 'POST')).toBe(true);
+  });
+
+  it('keeps create independent of list access and confirms one POST even when refresh is denied', async () => {
+    const slow = pendingResponse();
+    fetchPage.mockResolvedValueOnce(customers()).mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockReturnValueOnce(slow.promise).mockResolvedValueOnce(new Response(null, { status: 403 }));
+    await openContacts();
+    await visible('Brak uprawnień do odczytu');
+    click('Dodaj kontakt');
+    await visible('Zapisz kontakt');
+    click('Zapisz kontakt');
+    await visible('Podaj imię i nazwisko');
+    change('input', ' Jan ');
+    const last = root.querySelector<HTMLInputElement>('[formControlName="lastName"]')!;
+    last.value = ' Nowy ';
+    last.dispatchEvent(new Event('input'));
+    const select = root.querySelector('select')!;
+    select.selectedIndex = 1;
+    select.dispatchEvent(new Event('change'));
+    click('Zapisz kontakt');
+    click('Zapisz kontakt');
+    await visible('Zapisywanie');
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+    const [url, init] = fetchPage.mock.calls[2];
+    expect(url).toBe('http://127.0.0.1:4200/api/contacts');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual({
+      customerId: id, firstName: 'Jan', lastName: 'Nowy', email: null, phone: null, jobTitle: null, isActive: false,
+    });
+    slow.resolve(new Response(null, { status: 201 }));
+    await visible('Zapisano kontakt');
+    await visible('Brak uprawnień do odczytu');
+    expect(root.querySelector('form')).toBeNull();
+    expect(fetchPage).toHaveBeenCalledTimes(4);
+    expect(fetchPage.mock.calls[3][0]).toBe(fetchPage.mock.calls[1][0]);
+  });
+
+  it.each([
+    [400, 'CustomFields.code', 'Firma wymaga pól dodatkowych'], [400, 'CustomerId', 'wybrany klient'],
+    [403, '', 'Brak uprawnień do dodania'], [500, '', 'potwierdzić'], [0, '', 'potwierdzić'],
+  ] as const)('preserves a contact draft without replay on %i %s', async (status, field, text) => {
+    await contactDraft();
+    if (status) fetchPage.mockResolvedValueOnce(Response.json({ errors: { [field]: ['private'] } }, { status }));
+    else fetchPage.mockRejectedValueOnce(new Error('offline'));
+    click('Zapisz kontakt');
+    await visible(text);
+    expect(root.querySelector('input')!.value).toBe(' Jan ');
+    expect(root.textContent).not.toContain('private');
+    expect(fetchPage).toHaveBeenCalledTimes(3);
+  });
+
+  it('discards the contact draft on session expiry', async () => {
+    await contactDraft();
+    fetchPage.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    click('Zapisz kontakt');
+    await visible('Sesja wygasła');
+    expect(root.querySelector('form')).toBeNull();
+    expect(root.textContent).not.toContain('Anna Test');
+  });
+
+  it('aborts a pending contact on identity change and ignores late success', async () => {
+    await contactDraft();
+    const slow = pendingResponse();
+    fetchPage.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(response('Other'));
+    click('Zapisz kontakt');
+    await visible('Zapisywanie');
+    TestBed.inject(Session).identityRevision.update(value => value + 1);
+    await visible('Other');
+    expect(fetchPage.mock.calls[2][1].signal.aborted).toBe(true);
+    slow.resolve(new Response(null, { status: 201 }));
+    await slow.promise;
+    TestBed.tick();
+    expect(root.querySelector('form')).toBeNull();
+    expect(root.textContent).not.toContain('Zapisano kontakt');
+    expect(fetchPage).toHaveBeenCalledTimes(4);
   });
 
   it('uses the selected customer, clears contacts on paging and retries the failed page', async () => {
