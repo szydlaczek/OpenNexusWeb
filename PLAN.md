@@ -72,9 +72,13 @@ From **Kontakty**, allow basic edits only when the list, detail and fresh pre-ed
 
 Open **Aktywności** from the signed-in menu. Use [GET /api/activities](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d750b7b10c711236ed8f8c0142da/api/src/Modules/Activities/Features/ActivityEndpoints.cs) with only paging, kind and status. Share the customer list controls and UTC deadlines. Verify isolated read access with only `activities.read`, no related lookups, and revocation in the [browser smoke](dev/README.md#activities-directory).
 
-### WEB-17 — Create standalone notes and tasks (In review)
+### WEB-17 — Create standalone notes and tasks (Done, [PR #22](https://github.com/szydlaczek/OpenNexusWeb/pull/22))
 
 Use **Dodaj aktywność** in the directory to submit a note or task without customer or contact links. Keep the filters on return to page one and flag a hidden result. Check [standalone creation](dev/README.md#activities-directory) with only `activities.create` and `activities.read`, including a denied write, double submit and UTC readback.
+
+### WEB-18 — Complete a task from the activities directory (In review)
+
+Check the granted `complete` operation and the current Task status, ID and version. Send only `expectedVersion` to [POST /api/activities/{id}/complete](https://github.com/szydlaczek/OpenNexusApi/blob/151544c12212954f36a40d2104cf5f640dd89f6f/api/specs/contacts-activities.md#complete-a-task). Preserve page and filters on success. Require manual review after conflict or uncertain delivery. See the [browser checks](dev/README.md#task-completion).
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 

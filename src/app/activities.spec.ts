@@ -9,7 +9,7 @@ describe('Activities directory', () => {
     token: 'test', init: async () => true, isTokenExpired: () => false, clearToken: vi.fn(),
     tokenParsed: { sub: 'reader', tenant_id: 'first' }, onAuthRefreshSuccess: () => {},
   };
-  const row = { id: 'a', subject: 'Telefon', kind: 'Call', status: 'Planned', dueAt: '2030-01-02T01:15:00+02:00' };
+  const row = { id: 'a', version: 1, subject: 'Telefon', kind: 'Call', status: 'Planned', dueAt: '2030-01-02T01:15:00+02:00' };
   const page = () => Response.json({ page: 1, pageSize: 20, totalCount: 21, items: [{
     ...row, customerId: 'private-id', contactId: null, customerName: 'private-name',
     customFields: { code: 'private-field' }, description: 'private-description',
@@ -42,6 +42,111 @@ describe('Activities directory', () => {
   const id = '10000000-0000-4000-8000-000000000001';
   const input = { subject: 'Szkic', kind: 'Task', status: 'Planned', description: null, dueAt: null } as const;
   const created = () => Response.json({ ...input, id, customerId: null, contactId: null }, { status: 201 });
+
+  describe('Task completion', () => {
+    const task = { ...row, id, version: 4, kind: 'Task', subject: 'Raport' };
+    const action = 'Oznacz jako ukończone';
+    const operation = {
+      key: 'complete', httpMethod: 'POST', route: '/api/activities/{id}/complete',
+      isGranted: true, requiredPermissions: ['activities.update'], expectedVersionLocation: 'body.expectedVersion',
+      constraints: ['task-only'], conditionalPermissions: [], allowedRecordStatuses: ['Planned', 'InProgress'],
+      transitions: [{ from: 'Planned', to: 'Completed' }, { from: 'InProgress', to: 'Completed' }],
+    };
+    const meta = (operations: object[] = [operation]) =>
+      Response.json({ entityType: 'activities.activity', scope: 'entity', operations });
+    const tasks = (items: object[] = [task], page = 1) => Response.json({ items, page, pageSize: 20, totalCount: 21 });
+    const completed = () => Response.json({ ...task, status: 'Completed', version: 5, completedAt: '2030-01-01T00:00:00Z' });
+
+    async function start() {
+      request.mockResolvedValueOnce(tasks()).mockResolvedValueOnce(meta());
+      render();
+      await visible(action);
+    }
+
+    it('requires an eligible row and a positive safe version', async () => {
+      const invalid = [{ kind: 'Note' }, { kind: 'Call' }, { kind: 'Meeting' }, { status: 'Completed' },
+        { status: 'Cancelled' }, { version: undefined }, { version: -1 }, { version: 0 }, { version: 1.5 },
+        { version: Number.MAX_SAFE_INTEGER + 1 }, { id: '../x' }, { id: '00000000-0000-0000-0000-000000000000' }];
+      request.mockResolvedValueOnce(tasks(invalid.map((value, index) => ({
+        ...task, id: id.slice(0, -2) + String(index).padStart(2, '0'), ...value,
+      }))));
+      render();
+      await visible('Raport');
+      expect(root.textContent).not.toContain(action);
+      expect(request).toHaveBeenCalledTimes(1);
+    });
+
+    it.each([[], [operation, operation], [{ ...operation, isGranted: false }], [{ ...operation, route: '/other' }],
+      [{ ...operation, httpMethod: 'PUT' }], [{ ...operation, constraints: [] }], [{ ...operation, transitions: [] }],
+      [{ ...operation, requiredPermissions: ['activities.create'] }]].map(operations => ({ operations })))(
+      'fails closed for missing, denied or ambiguous metadata %#', async ({ operations }) => {
+        request.mockResolvedValueOnce(tasks()).mockResolvedValueOnce(meta(operations));
+        render();
+        await visible('Raport');
+        expect(request.mock.calls[1][0]).toMatch(/activities\.activity\/operations$/);
+        expect(root.textContent).not.toContain(action);
+      });
+
+    it('submits once and refreshes the same filtered page even when the task disappears', async () => {
+      request.mockResolvedValueOnce(page()).mockResolvedValueOnce(tasks()).mockResolvedValueOnce(meta())
+        .mockResolvedValueOnce(tasks([{ ...task, status: 'InProgress' }], 2)).mockResolvedValueOnce(meta())
+        .mockResolvedValueOnce(completed())
+        .mockResolvedValueOnce(Response.json({ page: 2, pageSize: 20, totalCount: 20, items: [] }));
+      render();
+      await visible('Telefon');
+      select(1, 'InProgress');
+      await visible(action);
+      click('Następna');
+      await visible('Strona 2');
+      await visible(action);
+      click(action);
+      click(action);
+      await visible('Oznaczono zadanie jako ukończone');
+      await visible('Strona 2');
+      expect(root.textContent).not.toContain('Raport');
+      expect(request).toHaveBeenCalledTimes(7);
+      const [url, init] = request.mock.calls[5];
+      expect(url).toBe('http://127.0.0.1:4200/api/activities/' + id + '/complete');
+      expect(init.method).toBe('POST');
+      expect(JSON.parse(init.body)).toEqual({ expectedVersion: 4 });
+      expect(request.mock.calls[6][0]).toContain('?page=2&pageSize=20&status=InProgress');
+    });
+
+    it.each([[401, 'Sesja wygasła'], [403, 'Brak uprawnień'], [404, 'Nie znaleziono'],
+      [409, 'Konflikt'], [200, 'potwierdzić'], [0, 'potwierdzić']] as const)(
+      'never retries or falls back on %i', async (status, message) => {
+        await start();
+        if (status) request.mockResolvedValueOnce(Response.json({}, { status }));
+        else request.mockRejectedValueOnce(new Error('offline'));
+        click(action);
+        await visible(message);
+        expect(root.textContent).not.toContain(action);
+        expect(root.textContent).not.toContain('Raport');
+        expect(request).toHaveBeenCalledTimes(3);
+        if (status === 409) {
+          request.mockResolvedValueOnce(empty());
+          click('Odśwież');
+          await visible('Brak aktywności');
+          expect(request.mock.calls[3][1].method).toBeUndefined();
+        }
+      });
+
+    it('aborts on identity change without refreshing or reporting success in the new tenant', async () => {
+      await start();
+      let finish!: (response: Response) => void;
+      request.mockReturnValueOnce(new Promise<Response>(done => { finish = done; })).mockResolvedValueOnce(empty());
+      click(action);
+      await visible('Oznaczanie zadania');
+      client.tokenParsed.tenant_id = 'second';
+      client.onAuthRefreshSuccess();
+      await visible('Brak aktywności');
+      expect(request.mock.calls[2][1].signal.aborted).toBe(true);
+      finish(completed());
+      await new Promise(done => setTimeout(done, 0));
+      expect(root.textContent).not.toContain('Oznaczono');
+      expect(request).toHaveBeenCalledTimes(4);
+    });
+  });
 
   function type(selector: string, value: string) {
     const field = root.querySelector<HTMLInputElement>(selector)!;

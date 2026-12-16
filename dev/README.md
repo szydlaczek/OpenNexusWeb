@@ -3,7 +3,7 @@
 Use a clean Linux shell, Docker with Compose v2, Bash, OpenSSL 3, Python 3, Chromium, Node 24 and the .NET 10 SDK from the API's global.json. Use a fresh sibling checkout of [OpenNexusApi](https://github.com/szydlaczek/OpenNexusApi) without user JWT overrides. Run these commands from OpenNexusWeb. This disposable stack is for a trusted local machine only.
 
 ```sh
-git -C ../OpenNexusApi checkout --detach 350d940299b6d750b7b10c711236ed8f8c0142da
+git -C ../OpenNexusApi checkout --detach 151544c12212954f36a40d2104cf5f640dd89f6f
 npm ci
 bash dev/start.sh ../OpenNexusApi/api
 ```
@@ -74,6 +74,12 @@ On 409, the draft stays locked until **Wczytaj aktualną wersję** succeeds or t
 Choose **Aktywności** in the signed-in menu. The disposable `activities-only` fixture grants only `activities.read`. The smoke checks both pages, including a contact-only note, UTC deadlines, filter changes from page two, empty results and a 403 after revocation. No related records are fetched. Linked IDs, related names and custom fields are omitted from the display.
 
 Choose **Dodaj aktywność** here for a standalone note or task. The [API reference guard](https://github.com/szydlaczek/OpenNexusApi/blob/350d940299b6d750b7b10c711236ed8f8c0142da/api/src/Modules/Activities/Services/ActivityReferencesGuard.cs) skips linked record checks when both links are absent. The form sends only subject, kind, initial status, description and UTC due time. After 403 the draft stays open. The smoke grants the disposable account only `activities.create` and `activities.read` and checks a single 201 after two clicks. The refreshed first page retains the filters. A message explains when the filters hide the new record. After an uncertain response, refresh the list and check the filters before manually trying again.
+
+## Task completion
+
+In the global **Aktywności** list, **Oznacz jako ukończone** is available for planned or in-progress tasks with a valid ID and version when the metadata endpoint grants the dedicated operation. The API checks `activities.update` again. Success refreshes the same filtered page. After conflict or uncertain delivery, choose **Odśwież** and review the state before deciding whether to try again.
+
+The disposable smoke creates a standalone task in Chrome with a local deadline, then switches to only `activities.read` and `activities.update`. It checks one completion on double click, disappearance under Planned, the original deadline under Completed and a separate task for revocation and a concurrent completion. No customer access is needed.
 
 ## Quick activity acceptance
 
