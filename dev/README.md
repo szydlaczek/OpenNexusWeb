@@ -53,7 +53,9 @@ Expect exit 0 and the checks below at 320×640. The first Chrome session signs i
 
 ## Sales opportunities
 
-Choose **Szanse sprzedaży** after signing in. The [list endpoint](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Sales/Features/SalesEndpoints.cs) requires `sales.opportunities.read`. The screen requests only page and page size and displays titles and statuses. The disposable isolation fixture creates 21 opportunities in the demo company and one in the other company. Chrome checks both pages with the single read permission, verifies that no other module is queried and confirms that a denied refresh clears the rows.
+Choose **Szanse sprzedaży** after signing in. The [list endpoint](https://github.com/szydlaczek/OpenNexusApi/blob/baafa8dfa9fde7d0d3da98ac9259e4f3235155cc/api/src/Modules/Sales/Features/SalesEndpoints.cs) requires `sales.opportunities.read`. The list requests only page and page size and displays titles and statuses. The disposable isolation fixture creates 21 opportunities in the demo company and one in the other company. Chrome checks both pages with the single read permission, verifies that no other module is queried and confirms that a denied refresh clears the rows.
+
+Use **Otwórz** to read a fresh opportunity by ID with the same read grant. The description is plain text and the expected closing date is a calendar day independent of the browser time zone. **Wróć do szans sprzedaży** requests the same page again. The smoke opens the last row on page two, checks a foreign ID directly for 404 and revokes access before reopening the row.
 
 ## Contact creation
 
@@ -145,7 +147,7 @@ The panel sends only term, limit (20) and opaque cursor in the JSON body of POST
 
 ## Trust boundary
 
-The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Bearer requests stay on the same origin and use fixed paths for customers, customer operations, contacts, activities, the sales opportunities list and POST /api/search. Customer and contact detail paths require validated UUIDs. The development proxy forwards them to http://127.0.0.1:5080 without following redirects.
+The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Bearer requests stay on the same origin and use fixed paths for customers, customer operations, contacts, activities, sales opportunities and POST /api/search. Customer, contact and opportunity detail paths require validated UUIDs. The development proxy forwards them to http://127.0.0.1:5080 without following redirects.
 
 The API uses HTTPS metadata and signing keys from https://localhost:8443/realms/web. Both Audience and ValidAudience are opennexus-api. The generated certificate lasts one day. A fixed mapper signs one random test company UUID as tenant_id. The SPA cannot select a company. The tenant creation ID in seed.py is only for Directory provisioning.
 

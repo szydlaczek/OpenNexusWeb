@@ -1,19 +1,38 @@
 import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { AvMessage } from 'avero-ui/message';
-import { OpportunityPage, Session } from './session';
+import { OpportunityDetail, OpportunityPage, OpportunityRow, Session, validRecordId } from './session';
 
 @Component({
   selector: 'app-opportunities',
   imports: [AvButton, AvMessage],
   styleUrl: './customers.scss',
+  styles: '.description { white-space: pre-wrap; }',
   template: `
     <h1>Szanse sprzedaży</h1>
     <section>
       @if (session.state() === 'authenticated') {
         <button avButton variant="secondary" (click)="session.logout()">Wyloguj się</button>
         @let result = page();
-        @if (result === null) {
+        @if (detail(); as view) {
+          <button avButton variant="secondary" (click)="load(current)">Wróć do szans sprzedaży</button>
+          @if (view === 'loading') {
+            <p role="status">Pobieranie szczegółów szansy…</p>
+          } @else if (view === 'missing') {
+            <p role="alert">Szansa sprzedaży jest niedostępna.</p>
+          } @else if (view === 'error') {
+            <p role="alert">Nie udało się pobrać szczegółów szansy.</p>
+          } @else {
+            <h2>{{ view.title }}</h2>
+            <p>Status: {{ statuses[view.status] }}</p>
+            <p class="description">{{ view.description || 'Brak opisu.' }}</p>
+            <p>Przewidywana data zamknięcia:
+              @if (view.expectedCloseOn; as day) {
+                <time [attr.datetime]="day">{{ day.split('-').reverse().join('.') }}</time>
+              } @else { nie określono }
+            </p>
+          }
+        } @else if (result === null) {
           <p role="status">Pobieranie szans sprzedaży…</p>
         } @else if (result === 'denied') {
           <av-message severity="warn" text="Brak uprawnień do odczytu szans sprzedaży." />
@@ -31,7 +50,13 @@ import { OpportunityPage, Session } from './session';
             <p role="status">Liczba szans: {{ result.totalCount }} · Strona {{ result.page }} z {{ count }}</p>
             <ul aria-label="Szanse sprzedaży">
               @for (item of result.items; track $index) {
-                <li><strong>{{ item.title }}</strong><span>{{ statuses[item.status] }}</span></li>
+                <li>
+                  <strong>{{ item.title }}</strong><span>{{ statuses[item.status] }}</span>
+                  @if (validRecordId(item.id)) {
+                    <button avButton variant="secondary" [attr.aria-label]="'Otwórz szansę ' + item.title"
+                      (click)="open(item)">Otwórz</button>
+                  }
+                </li>
               }
             </ul>
           }
@@ -57,12 +82,16 @@ export class Opportunities {
   protected readonly session = inject(Session);
   protected readonly statuses = { Open: 'Otwarta', Won: 'Wygrana', Lost: 'Przegrana' };
   protected readonly page = signal<OpportunityPage | 'denied' | 'error' | null>(null);
+  protected readonly validRecordId = validRecordId;
+  protected readonly detail = signal<OpportunityDetail | 'loading' | 'missing' | 'error' | null>(null);
   protected current = 1;
+  private revision = 0;
   private request?: AbortController;
 
   constructor() {
     effect(() => {
-      this.session.identityRevision();
+      this.revision = this.session.identityRevision();
+      this.detail.set(null);
       this.request?.abort();
       this.page.set(null);
       if (this.session.state() === 'authenticated') void this.load(1);
@@ -74,7 +103,27 @@ export class Opportunities {
     return Math.ceil(result.totalCount / result.pageSize);
   }
 
+  protected async open(item: OpportunityRow) {
+    const page = this.page();
+    if (!page || typeof page === 'string' || !page.items.includes(item) || !validRecordId(item.id) ||
+        this.revision !== this.session.identityRevision() || this.session.state() !== 'authenticated') return;
+    this.request?.abort();
+    const request = this.request = new AbortController();
+    this.page.set(null);
+    this.detail.set('loading');
+    const result = await this.session.opportunity(item.id, request.signal).catch(() => 'error' as const);
+    if (request.signal.aborted || this.revision !== this.session.identityRevision() ||
+        this.session.state() !== 'authenticated') return;
+    if (result === 'denied') {
+      this.detail.set(null);
+      this.page.set('denied');
+    } else {
+      this.detail.set(result);
+    }
+  }
+
   protected async load(number: number) {
+    this.detail.set(null);
     this.request?.abort();
     const request = this.request = new AbortController();
     const revision = this.session.identityRevision();

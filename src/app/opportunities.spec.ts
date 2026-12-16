@@ -24,7 +24,7 @@ describe('Sales opportunities', () => {
     TestBed.configureTestingModule({ providers: [{ provide: IDENTITY, useValue: client }] });
     await TestBed.inject(Session).initialize();
   });
-  afterEach(() => { vi.unstubAllGlobals(); });
+  afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); });
 
   function render() {
     const fixture = TestBed.createComponent(Opportunities);
@@ -48,6 +48,90 @@ describe('Sales opportunities', () => {
     await visible('Przegrana');
     expect(request.mock.calls.map(([url]) => url)).toEqual([1, 2, 1].map(n =>
       'http://127.0.0.1:4200/api/sales/opportunities?page=' + n + '&pageSize=20'));
+  });
+
+  const id = '40000000-0000-4000-8000-000000000001';
+  const selected = { ...row, id };
+  const detail = { ...selected, title: 'Aktualna', status: 'Won', expectedCloseOn: '2028-02-29',
+    description: '<b>Opis</b>\nTekst' };
+
+  it('reads fresh plain text and a calendar date, then re-fetches page two', async () => {
+    vi.stubEnv('TZ', 'America/Los_Angeles');
+    request.mockResolvedValueOnce(page()).mockResolvedValueOnce(page(2, [selected]))
+      .mockResolvedValueOnce(Response.json(detail)).mockResolvedValueOnce(page(2, [detail]));
+    render();
+    await visible('Strona 1');
+    click('Następna');
+    await visible('Strona 2');
+    click('Otwórz');
+    await visible('Aktualna');
+    expect(root.textContent).toContain('Wygrana');
+    expect(root.textContent).toContain(detail.description);
+    expect(root.querySelector('time')?.textContent).toBe('29.02.2028');
+    expect(root.querySelector('time')?.getAttribute('datetime')).toBe(detail.expectedCloseOn);
+    expect(root.querySelector('b, li, form, a')).toBeNull();
+    expect(root.innerHTML).not.toContain('private-');
+    expect(root.innerHTML).not.toContain(id);
+    expect(request.mock.calls[2][0]).toBe('http://127.0.0.1:4200/api/sales/opportunities/' + id);
+    click('Wróć do szans sprzedaży');
+    await visible('Strona 2');
+    expect(root.textContent).toContain('Aktualna');
+    expect(request.mock.calls[3][0]).toBe(request.mock.calls[1][0]);
+    expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it('keeps absent dates and descriptions empty', async () => {
+    request.mockResolvedValueOnce(page(1, [selected]))
+      .mockResolvedValueOnce(Response.json({ ...selected, description: null, expectedCloseOn: null }));
+    render();
+    await visible('Oferta');
+    click('Otwórz');
+    await visible('Brak opisu');
+    expect(root.textContent).toContain('nie określono');
+    expect(root.querySelector('time')).toBeNull();
+  });
+
+  it('never opens malformed record IDs', async () => {
+    request.mockResolvedValueOnce(page(1, [{ ...row, id: '../customers' }]));
+    render();
+    await visible('Oferta');
+    expect(root.querySelector('li button')).toBeNull();
+    await expect(TestBed.inject(Session).opportunity('../customers', new AbortController().signal)).rejects.toThrow();
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([[401, 'Sesja wygasła'], [403, 'Brak uprawnień'], [404, 'niedostępna'], [200, 'niedostępna']] as const)(
+    'discards rows without fallback on %i or mismatched ID', async (status, message) => {
+      request.mockResolvedValueOnce(page(1, [selected]))
+        .mockResolvedValueOnce(Response.json({ ...detail, id: id.slice(0, -1) + '2' }, { status }));
+      render();
+      await visible('Oferta');
+      click('Otwórz');
+      await visible(message);
+      expect(root.textContent).not.toMatch(/Oferta|Aktualna/);
+      expect(root.querySelector('li, h2')).toBeNull();
+      expect(request).toHaveBeenCalledTimes(2);
+    });
+
+  it.each(['return', 'tenant'])('ignores late detail JSON after %s', async action => {
+    let finish!: (value: unknown) => void;
+    const json = vi.fn(() => new Promise(resolve => { finish = resolve; }));
+    request.mockResolvedValueOnce(page(1, [selected])).mockResolvedValueOnce({ status: 200, json })
+      .mockResolvedValueOnce(page(1, [], 0));
+    render();
+    await visible('Oferta');
+    click('Otwórz');
+    await vi.waitFor(() => expect(json).toHaveBeenCalled());
+    if (action === 'return') click('Wróć do szans sprzedaży');
+    else {
+      client.tokenParsed.tenant_id = 'second';
+      client.onAuthRefreshSuccess();
+    }
+    await visible('Brak szans sprzedaży');
+    expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+    finish(detail);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(root.textContent).not.toContain('Aktualna');
   });
 
   it.each([401, 403])('drops the previous page on %i', async status => {
