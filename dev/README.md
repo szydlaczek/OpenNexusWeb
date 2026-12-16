@@ -3,7 +3,7 @@
 Use a clean Linux shell, Docker with Compose v2, Bash, OpenSSL 3, Python 3, Chromium, Node 24 and the .NET 10 SDK from the API's global.json. Use a fresh sibling checkout of [OpenNexusApi](https://github.com/szydlaczek/OpenNexusApi) without user JWT overrides. Run these commands from OpenNexusWeb. This disposable stack is for a trusted local machine only.
 
 ```sh
-git -C ../OpenNexusApi checkout --detach 151544c12212954f36a40d2104cf5f640dd89f6f
+git -C ../OpenNexusApi checkout --detach c3d1331cc5b1fd5211561da6983d79669e9b1263
 npm ci
 bash dev/start.sh ../OpenNexusApi/api
 ```
@@ -86,6 +86,8 @@ Choose **Otwórz** on a global activity row to read the description and availabl
 In the global **Aktywności** list, **Oznacz jako ukończone** is available for planned or in-progress tasks with a valid ID and version when the metadata endpoint grants the dedicated operation. The API checks `activities.update` again. Success refreshes the same filtered page. After conflict or uncertain delivery, choose **Odśwież** and review the state before deciding whether to try again.
 
 The disposable smoke creates a standalone task in Chrome with a local deadline, then switches to only `activities.read` and `activities.update`. It checks one completion on double click, disappearance under Planned, the original deadline under Completed and a separate task for revocation and a concurrent completion. No customer access is needed.
+
+For completed tasks, **Otwórz ponownie** requires the separate [reopen capability](https://github.com/szydlaczek/OpenNexusApi/blob/c3d1331cc5b1fd5211561da6983d79669e9b1263/api/src/Modules/Activities/ActivitiesMetadata.cs#L34). The smoke checks a single versioned POST on double click, disappearance from Completed and return under Planned with the original description and deadline and no completion time. It also verifies revocation and conflict with no automatic retries.
 
 ## Quick activity acceptance
 

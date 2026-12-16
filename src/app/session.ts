@@ -77,9 +77,16 @@ export interface ActivityRow {
   dueAt: string | null;
 }
 
-export function openTask(row: ActivityRow) {
-  return row.kind === 'Task' && (row.status === 'Planned' || row.status === 'InProgress') &&
-    validRecordId(row.id) && Number.isSafeInteger(row.version) && row.version > 0;
+const taskActions = {
+  complete: { from: ['Planned', 'InProgress'], to: 'Completed' },
+  reopen: { from: ['Completed'], to: 'Planned' },
+};
+export type TaskAction = keyof typeof taskActions;
+const actions: TaskAction[] = ['complete', 'reopen'];
+
+export function taskAction(row: ActivityRow) {
+  if (row.kind !== 'Task' || !validRecordId(row.id) || !Number.isSafeInteger(row.version) || row.version < 1) return;
+  return actions.find(action => taskActions[action].from.includes(row.status));
 }
 
 export type ActivityListPage = Page<ActivityRow>;
@@ -280,34 +287,39 @@ export class Session {
     return this.request('/api/activities/' + id, signal);
   }
 
-  async canCompleteTasks(signal: AbortSignal): Promise<boolean> {
+  async grantedTaskActions(signal: AbortSignal): Promise<TaskAction[]> {
     const response = await this.request('/api/metadata/entities/activities.activity/operations', signal);
-    if (response?.status !== 200) return false;
+    if (response?.status !== 200) return [];
     const data = await response.json();
-    if (data?.entityType !== 'activities.activity' || data.scope !== 'entity' || !Array.isArray(data.operations)) return false;
-    const matches = data.operations.filter((op: { key?: string }) => op?.key === 'complete');
-    if (matches.length !== 1) return false;
-    const op = matches[0];
-    const only = (values: unknown, key: string) => Array.isArray(values) && values.length === 1 && values[0] === key;
-    return op.isGranted === true && op.httpMethod === 'POST' && op.route === '/api/activities/{id}/complete' &&
-      op.expectedVersionLocation === 'body.expectedVersion' && only(op.requiredPermissions, 'activities.update') &&
-      only(op.constraints, 'task-only') && Array.isArray(op.conditionalPermissions) && !op.conditionalPermissions.length &&
-      Array.isArray(op.allowedRecordStatuses) && op.allowedRecordStatuses.length === 2 &&
-      Array.isArray(op.transitions) && op.transitions.length === 2 &&
-      ['Planned', 'InProgress'].every(status => op.allowedRecordStatuses.includes(status) &&
-        op.transitions.some((t: { from: string; to: string }) => t?.from === status && t.to === 'Completed'));
+    if (data?.entityType !== 'activities.activity' || data.scope !== 'entity' || !Array.isArray(data.operations)) return [];
+    return actions.filter(action => {
+      const { from, to } = taskActions[action];
+      const matches = data.operations.filter((op: { key?: string }) => op?.key === action);
+      if (matches.length !== 1) return false;
+      const op = matches[0];
+      const only = (values: unknown, key: string) => Array.isArray(values) && values.length === 1 && values[0] === key;
+      return op.isGranted === true && op.httpMethod === 'POST' && op.route === '/api/activities/{id}/' + action &&
+        op.expectedVersionLocation === 'body.expectedVersion' && only(op.requiredPermissions, 'activities.update') &&
+        only(op.constraints, 'task-only') && Array.isArray(op.conditionalPermissions) && !op.conditionalPermissions.length &&
+        Array.isArray(op.allowedRecordStatuses) && op.allowedRecordStatuses.length === from.length &&
+        Array.isArray(op.transitions) && op.transitions.length === from.length &&
+        from.every(status => op.allowedRecordStatuses.includes(status) &&
+          op.transitions.some((t: { from: string; to: string }) => t?.from === status && t.to === to));
+    });
   }
 
-  async completeTask(row: ActivityRow, signal: AbortSignal) {
-    if (!openTask(row)) throw new Error('Invalid task');
-    const response = await this.request('/api/activities/' + row.id + '/complete', signal, {
+  async changeTask(row: ActivityRow, action: TaskAction, signal: AbortSignal) {
+    if (!action || taskAction(row) !== action) throw new Error('Invalid task transition');
+    const response = await this.request('/api/activities/' + row.id + '/' + action, signal, {
       method: 'POST', body: JSON.stringify({ expectedVersion: row.version }),
     });
     if (response?.status !== 200) return response?.status;
     const result = await response.json();
-    if (result.id !== row.id || result.kind !== 'Task' || result.status !== 'Completed' ||
+    if (result.id !== row.id || result.kind !== 'Task' || result.status !== taskActions[action].to ||
         !Number.isSafeInteger(result.version) || result.version !== row.version + 1 ||
-        !Number.isFinite(Date.parse(result.completedAt))) throw new Error('Unconfirmed completion');
+        (action === 'reopen' ? result.completedAt !== null : !Number.isFinite(Date.parse(result.completedAt)))) {
+      throw new Error('Unconfirmed task transition');
+    }
     return 200;
   }
 
