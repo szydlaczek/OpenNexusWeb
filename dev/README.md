@@ -145,7 +145,7 @@ The panel sends only term, limit (20) and opaque cursor in the JSON body of POST
 
 ## Trust boundary
 
-The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Bearer requests stay on the same origin and use fixed paths for customers, customer operations, contacts, activities and POST /api/search. Customer and contact detail paths require validated UUIDs. The development proxy forwards them to http://127.0.0.1:5080 without following redirects.
+The development build enables the public web client only on http://127.0.0.1:4200. The callback is /callback and POST logout returns to /customers. Keycloak JS handles authorization code exchange with S256 PKCE. Bearer requests stay on the same origin and use fixed paths for customers, customer operations, contacts, activities, the sales opportunities list and POST /api/search. Customer and contact detail paths require validated UUIDs. The development proxy forwards them to http://127.0.0.1:5080 without following redirects.
 
 The API uses HTTPS metadata and signing keys from https://localhost:8443/realms/web. Both Audience and ValidAudience are opennexus-api. The generated certificate lasts one day. A fixed mapper signs one random test company UUID as tenant_id. The SPA cannot select a company. The tenant creation ID in seed.py is only for Directory provisioning.
 

@@ -37,8 +37,10 @@ describe('Sales opportunities', () => {
       .mockResolvedValueOnce(page(1, [{ ...row, status: 'Lost' }]));
     render();
     await visible('Otwarta');
+    expect(root.textContent).toContain('Liczba szans: 21 · Strona 1 z 2');
     click('Następna');
     await visible('Wygrana');
+    expect(root.textContent).toContain('Liczba szans: 21 · Strona 2 z 2');
     expect(root.textContent).toContain('<b>Druga</b>');
     expect(root.innerHTML).not.toContain('private-');
     expect(root.querySelector('li b, li a, li button, input')).toBeNull();

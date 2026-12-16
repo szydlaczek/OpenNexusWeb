@@ -245,6 +245,8 @@ async function check(browser, scenario) {
       page.waitForResponse(url(1)), page.getByRole('link', { name: 'Szanse sprzedaży', exact: true }).click(),
     ]);
     assert.equal(first.status(), 200);
+    assert.match(first.headers()['content-type'], /^application\/json/);
+    assert.equal((await first.json()).totalCount, 21);
     const profile = await page.request.get('http://127.0.0.1:5080/api/me', {
       headers: { Authorization: await first.request().headerValue('authorization') }, maxRedirects: 0,
     });
