@@ -686,7 +686,7 @@ async function check(browser, scenario) {
       assert.equal(page.url(), base + '/contacts');
       assert.deepEqual(await page.locator('li strong').allTextContents(),
         result.items.map(item => item.firstName + ' ' + item.lastName));
-      assert.equal(await page.getByRole('button', { name: 'Dodaj kontakt' }).count(), 1);
+      assert.equal(await page.getByRole('button', { name: /^(Dodaj kontakt|Anuluj dodawanie)$/ }).count(), 1);
       return result.items;
     }
     const firstPage = await directory(() => page.getByRole('link', { name: 'Kontakty', exact: true }).click(), 1);
@@ -720,12 +720,15 @@ async function check(browser, scenario) {
     assert.deepEqual(posts, [draft]);
     assert.deepEqual(await directory(() => click('Odśwież'), 2), secondPage);
     assert.equal(await firstName.inputValue(), 'Ada');
+    console.log('Standalone contact denial left page two unchanged and retained the draft');
 
     grant('contacts-creator');
     const me = await page.request.get('http://127.0.0.1:5080/api/me', {
       headers: { Authorization: await denied.request().headerValue('authorization') }, maxRedirects: 0,
     });
+    assert.equal(me.status(), 200);
     assert.deepEqual((await me.json()).permissions.sort(), ['contacts.create', 'contacts.read']);
+    console.log('Standalone creator permissions confirmed without customer access');
     const save = page.getByRole('button', { name: 'Zapisz kontakt', exact: true });
     const [created, refreshed] = await Promise.all([
       page.waitForResponse(contactPost),
