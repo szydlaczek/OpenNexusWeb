@@ -170,7 +170,10 @@ async function check(browser, scenario) {
     });
     await click('Edytuj kontakt');
     await firstName.fill('Marek');
-    const [renamed] = await Promise.all([put(), save.evaluate(button => { button.click(); button.click(); })]);
+    const [renamed, readback] = await Promise.all([
+      put(), page.waitForResponse(r => r.url() === url && r.request().method() === 'GET'),
+      save.evaluate(button => { button.click(); button.click(); }),
+    ]);
     assert.equal(renamed.status(), 200);
     assert.deepEqual(renamed.request().postDataJSON(), { ...values, firstName: 'Marek', expectedVersion: 1 });
     await visible('Kontakt — Marek Zulu');
@@ -660,10 +663,15 @@ async function check(browser, scenario) {
     grant('contacts-only');
     const unexpected = [];
     const posts = [];
+    const puts = [];
     page.on('request', r => {
       const path = new URL(r.url()).pathname;
       if (r.url() === base + '/api/contacts' && r.method() === 'POST') {
         posts.push(r.postDataJSON());
+      } else if (r.method() === 'PUT') {
+        puts.push(r.url());
+      } else if (r.method() === 'GET' && path === '/api/metadata/entities/contacts.contact/operations') {
+        return;
       } else if (path.startsWith('/api/') && (!path.startsWith('/api/contacts') || r.method() !== 'GET')) {
         unexpected.push(path);
       }
@@ -704,7 +712,7 @@ async function check(browser, scenario) {
       assert.equal(detail.status(), 200);
       await visible('Kontakt — ' + name);
       await visible(row.email);
-      assert.equal(await page.getByRole('button', { name: 'Edytuj kontakt' }).count(), 0);
+      assert.equal(await page.getByRole('button', { name: 'Edytuj kontakt' }).count(), row.customerId === null ? 1 : 0);
       await directory(() => click('Wróć do kontaktów'), 2);
     }
     assert.equal(posts.length, 0);
@@ -745,9 +753,71 @@ async function check(browser, scenario) {
       for (const [key, value] of Object.entries(draft)) assert.equal(item[key], value);
     }
     await visible('Zapisano kontakt');
-    await directory(() => click('Następna'), 2, 200, 27);
+    const beforeEdit = await directory(() => click('Następna'), 2, 200, 27);
     assert.deepEqual(posts, [draft, draft]);
     console.log('Standalone contact 403 unchanged, draft retained, create/read only, single 201 and unlinked page one readback passed');
+
+    grant('contacts-editor');
+    const local = {
+      headers: { Authorization: await created.request().headerValue('authorization') }, maxRedirects: 0,
+    };
+    const profile = await page.request.get('http://127.0.0.1:5080/api/me', local);
+    assert.equal(profile.status(), 200);
+    assert.deepEqual((await profile.json()).permissions.sort(), ['contacts.read', 'contacts.update']);
+    await click('Otwórz kontakt Maria Zima');
+    await visible('Kontakt — Maria Zima');
+    assert.equal(await page.getByRole('button', { name: 'Edytuj kontakt' }).count(), 0);
+    await directory(() => click('Wróć do kontaktów'), 2, 200, 27);
+    const target = secondPage.find(row => row.email === 'iga@example.test');
+    assert.equal(target.customerId, null);
+    const url = base + '/api/contacts/' + target.id;
+    const basic = url + '/basic-details';
+    const edit = async () => {
+      const [fresh] = await Promise.all([
+        page.waitForResponse(r => r.url() === url && r.request().method() === 'GET'),
+        click('Edytuj kontakt'),
+      ]);
+      assert.equal((await fresh.json()).customerId, null);
+      await save.waitFor();
+    };
+    await click('Otwórz kontakt Iga Zwolna');
+    await visible('Kontakt — Iga Zwolna');
+    await edit();
+    await firstName.fill('Irena');
+    const put = () => page.waitForResponse(r => r.url() === basic && r.request().method() === 'PUT');
+    const [renamed, readback] = await Promise.all([
+      put(), page.waitForResponse(r => r.url() === url && r.request().method() === 'GET'),
+      save.evaluate(button => { button.click(); button.click(); }),
+    ]);
+    assert.equal(renamed.status(), 200);
+    const input = { firstName: 'Irena', lastName: 'Zwolna', isActive: true,
+      email: 'iga@example.test', phone: '456', jobTitle: 'Manager', expectedVersion: target.version };
+    assert.deepEqual(renamed.request().postDataJSON(), input);
+    assert.equal(readback.status(), 200);
+    const result = await readback.json();
+    assert.equal(result.id, target.id);
+    assert.equal(result.customerId, null);
+    assert.deepEqual(result.customFields, { region: 'west' });
+    await visible('Kontakt — Irena Zwolna');
+    await edit();
+    await firstName.fill('Szkic');
+    grant('contacts-only');
+    const [revoked] = await Promise.all([put(), save.click()]);
+    assert.equal(revoked.status(), 403);
+    assert.deepEqual(revoked.request().postDataJSON(), {
+      ...input, firstName: 'Szkic', expectedVersion: target.version + 1,
+    });
+    await visible('Brak uprawnień do edycji kontaktu');
+    assert.equal(await firstName.inputValue(), 'Szkic');
+    await click('Anuluj edycję');
+    const returned = await directory(() => click('Wróć do kontaktów'), 2, 200, 27);
+    const stored = returned.find(row => row.id === target.id);
+    assert.deepEqual(stored, { ...target, firstName: 'Irena', version: target.version + 1, updatedAt: stored.updatedAt });
+    assert.deepEqual(returned.filter(row => row.id !== target.id), beforeEdit.filter(row => row.id !== target.id));
+    assert.deepEqual(puts, [basic, basic]);
+    assert.deepEqual(posts, [draft, draft]);
+    grant('verify-standalone');
+    console.log('Standalone basic edit without customer access, optional values, both custom fields, revoked 403 and page two return passed');
     grant('deny');
     await directory(() => click('Odśwież'), 2, 403);
     assert.deepEqual(unexpected, []);

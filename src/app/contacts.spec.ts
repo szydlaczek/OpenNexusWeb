@@ -98,7 +98,98 @@ describe('Contacts directory', () => {
     expect(request).toHaveBeenCalledTimes(3);
   });
 
-  it('opens an unlinked contact read-only and re-fetches the same page without customer requests', async () => {
+  const linkedId = '20000000-0000-4000-8000-000000000002';
+  const fresh = { ...contact, version: 7, email: 'iga@example.test', phone: '123', jobTitle: 'Manager',
+    isActive: true, customFields: { region: 'east' } };
+  const capabilities = (isGranted = true) => Response.json({ entityType: 'contacts.contact', operations: [{
+    key: 'update-basic-details', httpMethod: 'PUT', route: '/api/contacts/{id}/basic-details',
+    expectedVersionLocation: 'body.expectedVersion', isGranted,
+  }] });
+
+  async function openDetail(row: object = contact, detail: object = contact) {
+    request.mockResolvedValueOnce(Response.json({ page: 1, pageSize: 20, items: [row], totalCount: 1 }))
+      .mockResolvedValueOnce(Response.json(detail));
+    start();
+    await visible('Iga Test');
+    click('Otwórz');
+    await visible('Kontakt — Iga Test');
+  }
+
+  it.each([undefined, linkedId])('keeps customerId %s in the detail read-only', async customerId => {
+    await openDetail(contact, { ...contact, customerId });
+    expect(root.textContent).not.toContain('Edytuj');
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not infer standalone status from an incomplete list row', async () => {
+    await openDetail({ ...contact, customerId: undefined });
+    expect(root.textContent).not.toContain('Edytuj');
+  });
+
+  it('requires the granted basic edit operation before fetching a draft', async () => {
+    await openDetail();
+    request.mockResolvedValueOnce(capabilities(false));
+    click('Edytuj kontakt');
+    await visible('Brak uprawnień do edycji');
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
+  async function begin(overrides = {}) {
+    await openDetail();
+    request.mockResolvedValueOnce(capabilities()).mockResolvedValueOnce(Response.json({ ...fresh, ...overrides }));
+    click('Edytuj kontakt');
+  }
+
+  it.each([{ customerId: undefined }, { customerId: linkedId }, { id: linkedId }, { version: undefined }])(
+    'rejects an incomplete or changed fresh GET %j', async overrides => {
+      await begin(overrides);
+      await visible('Nie udało się pobrać pełnych danych');
+      expect(root.querySelector('form')).toBeNull();
+      expect(request).toHaveBeenCalledTimes(4);
+    });
+
+  async function editDraft() {
+    await begin();
+    await visible('Zapisz kontakt');
+    const first = root.querySelector('input')!;
+    first.value = 'Ada';
+    first.dispatchEvent(new Event('input'));
+  }
+
+  it.each([400, 403, 409])('retains the draft on %i without falling back or retrying', async status => {
+    await editDraft();
+    request.mockResolvedValueOnce(new Response(null, { status }));
+    click('Zapisz kontakt');
+    await visible(status === 400 ? 'Sprawdź dane' : status === 403 ? 'Brak uprawnień' : 'Wczytaj aktualną wersję');
+    expect(root.querySelector('input')?.value).toBe('Ada');
+    if (status === 409) expect(root.textContent).not.toContain('Zapisz kontakt');
+    expect(request).toHaveBeenCalledTimes(5);
+    const [url, init] = request.mock.calls[4];
+    expect(url).toBe('http://127.0.0.1:4200/api/contacts/' + contact.id + '/basic-details');
+    expect(init.method).toBe('PUT');
+    expect(JSON.parse(init.body)).toEqual({ firstName: 'Ada', lastName: 'Test', expectedVersion: 7,
+      email: fresh.email, phone: fresh.phone, jobTitle: fresh.jobTitle, isActive: true });
+  });
+
+  it('drops the edit draft on 401', async () => {
+    await editDraft();
+    request.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    click('Zapisz kontakt');
+    await visible('Sesja wygasła');
+    expect(root.querySelector('form')).toBeNull();
+  });
+
+  it('drops an open edit on identity change', async () => {
+    await editDraft();
+    request.mockResolvedValueOnce(empty());
+    client.tokenParsed.tenant_id = 'second';
+    client.onAuthRefreshSuccess();
+    await visible('W tej firmie nie ma jeszcze kontaktów');
+    expect(root.querySelector('form')).toBeNull();
+    expect(request.mock.calls.every(([, init]) => init.method !== 'PUT')).toBe(true);
+  });
+
+  it('opens an unlinked contact and re-fetches the same page without customer requests', async () => {
     request.mockResolvedValueOnce(list()).mockResolvedValueOnce(list(2))
       .mockResolvedValueOnce(Response.json(contact)).mockResolvedValueOnce(list(2));
     start();
@@ -107,7 +198,7 @@ describe('Contacts directory', () => {
     await visible('Strona 2');
     click('Otwórz');
     await visible('Kontakt — Iga Test');
-    expect(root.textContent).not.toContain('Edytuj');
+    await visible('Edytuj kontakt');
     click('Wróć do kontaktów');
     await visible('Strona 2');
     expect(request.mock.calls.map(([url]) => url)).toEqual([

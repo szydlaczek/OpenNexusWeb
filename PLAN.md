@@ -60,9 +60,13 @@ Check the [basic edit contract](https://github.com/szydlaczek/OpenNexusApi/blob/
 
 Open **Kontakty** at `/contacts` after sign-in. Page through linked and standalone contacts with `GET /api/contacts` without a customer filter. Use the shared read-only detail view and reload the same page on return. The browser smoke checks an empty directory, tenant isolation, access with only `contacts.read` and revocation in the same session.
 
-### WEB-14 — Create a standalone contact (In review)
+### WEB-14 — Create a standalone contact (Done, [PR #19](https://github.com/szydlaczek/OpenNexusWeb/pull/19))
 
-Reuse the contact form in **Kontakty** to create a contact without sending `customerId`. Verify denial, draft retention and one successful POST with only `contacts.create` and `contacts.read` in the [browser smoke](dev/README.md#contact-creation). Reload page one on success. Keep directory details read-only.
+Reuse the contact form in **Kontakty** to create a contact without sending `customerId`. Verify denial, draft retention and one successful POST with only `contacts.create` and `contacts.read` in the [browser smoke](dev/README.md#contact-creation). Reload page one on success.
+
+### WEB-15 — Edit standalone contact details (In review)
+
+From **Kontakty**, allow basic edits only when the list, detail and fresh pre-edit read all report an explicit null customer ID. Keep linked contacts read-only in the directory. Reuse the operation check and versioned basic update from WEB-12. Verify the [standalone edit](dev/README.md#contact-editing) with only `contacts.read` and `contacts.update`, including revocation and return to the original page.
 
 Sales and pipeline are candidates for the following milestone. Deletion and a configurable custom fields UI remain out of scope.
 

@@ -1,4 +1,4 @@
-import { Component, DestroyRef, effect, inject, signal } from '@angular/core';
+import { Component, DestroyRef, effect, inject, signal, viewChild } from '@angular/core';
 import { AvButton } from 'avero-ui/button';
 import { ContactForm } from './contact-form';
 import { ContactList, ContactListState } from './contact-list';
@@ -18,8 +18,13 @@ import { Session } from './session';
         @for (revision of [session.identityRevision()]; track revision) {
           <app-contact-form #editor [hidden]="!!selected()" [customerId]="null" (created)="load(1)" />
           @if (selected(); as contact) {
-            <app-record-detail kind="Contact" [id]="contact.id" (denied)="deny()" />
-            <button avButton variant="secondary" (click)="load()">Wróć do kontaktów</button>
+            <app-record-detail #detail [hidden]="edit()?.open()" kind="Contact" [id]="contact.id" (denied)="deny()" />
+            @if (updated()) { <p role="status">Zapisano zmiany kontaktu.</p> }
+            @if (contact.standalone && detail.standaloneContact()) {
+              <app-contact-form #edit [customerId]="null" [editId]="contact.id"
+                (editing)="updated.set(false)" (updated)="updated.set(true); detail.reload()" />
+            }
+            <button avButton variant="secondary" [disabled]="edit()?.saving()" (click)="load()">Wróć do kontaktów</button>
           } @else {
             <app-contact-list [page]="page()" [openingDisabled]="editor.saving()" emptyText="W tej firmie nie ma jeszcze kontaktów."
               (opened)="open($event)" (requested)="load($event)" />
@@ -36,7 +41,9 @@ import { Session } from './session';
 })
 export class Contacts {
   protected readonly session = inject(Session);
-  protected readonly selected = signal<{ id: string } | null>(null);
+  protected readonly edit = viewChild<ContactForm>('edit');
+  protected readonly updated = signal(false);
+  protected readonly selected = signal<{ id: string; standalone: boolean } | null>(null);
   protected readonly page = signal<ContactListState>(null);
   private current = 1;
   private request?: AbortController;
@@ -54,8 +61,13 @@ export class Contacts {
   }
 
   protected open(id: string) {
+    const page = this.page();
+    if (!page || typeof page === 'string') return;
+    const row = page.items.find(item => item.id === id);
+    if (!row) return;
+    this.updated.set(false);
     this.page.set(null);
-    this.selected.set({ id });
+    this.selected.set({ id, standalone: row.customerId === null });
   }
 
   protected deny() {

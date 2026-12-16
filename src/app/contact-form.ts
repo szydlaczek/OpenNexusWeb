@@ -29,7 +29,7 @@ async function validationError(response: Response) {
     </button>
     @if (open()) {
       <form [formGroup]="form" (ngSubmit)="save()" [attr.aria-label]="editId() ? 'Edycja kontaktu' : 'Nowy kontakt'">
-        @if (customerId() === null) { <p>Kontakt zostanie zapisany bez przypisania do klienta.</p> }
+        @if (!editId() && customerId() === null) { <p>Kontakt zostanie zapisany bez przypisania do klienta.</p> }
         <fieldset [disabled]="saving() || conflict()">
           <label>Imię (wymagane)
             <input formControlName="firstName" required maxlength="100" autocomplete="given-name" />
@@ -79,7 +79,7 @@ export class ContactForm {
   readonly created = output<void>();
   protected readonly loading = signal(false);
   protected readonly conflict = signal(false);
-  private original?: Pick<ContactInput, 'email' | 'phone' | 'jobTitle'> & { version: number };
+  private original?: Pick<ContactInput, 'email' | 'phone' | 'jobTitle'> & { id: string; customerId: string | null; version: number };
   readonly saving = signal(false);
   readonly open = signal(false);
   protected readonly saved = signal(false);
@@ -110,7 +110,8 @@ export class ContactForm {
 
   protected async load() {
     const id = this.editId();
-    if (!id || !this.customerId() || this.loading() || this.saving()) return;
+    const customerId = this.customerId();
+    if (!id || (customerId !== null && !customerId) || this.loading() || this.saving()) return;
     this.loading.set(true);
     this.error.set('');
     const { signal } = this.controller;
@@ -135,12 +136,12 @@ export class ContactForm {
       const data = await response.json();
       if (signal.aborted) return;
       const { firstName, lastName, email, phone, jobTitle, version, isActive } = data;
-      if (data.id !== id || data.customerId !== this.customerId() || typeof isActive !== 'boolean' ||
+      if (data.id !== id || data.customerId !== customerId || typeof isActive !== 'boolean' ||
           !Number.isSafeInteger(version) || version < 1 ||
           [firstName, lastName].some(value => typeof value !== 'string' || !value.trim()) ||
           [email, phone, jobTitle].some(value => value !== null && typeof value !== 'string') ||
           [firstName, lastName, email, phone, jobTitle].some(value => /[\r\n]/.test(value))) throw new Error();
-      this.original = { email, phone, jobTitle, version };
+      this.original = { id, customerId, email, phone, jobTitle, version };
       this.form.reset({ firstName, lastName, email: email ?? '', phone: phone ?? '', jobTitle: jobTitle ?? '', isActive });
       this.conflict.set(false);
       this.open.set(true);
@@ -156,7 +157,7 @@ export class ContactForm {
     const id = this.editId();
     const original = this.original;
     const customerId = this.customerId();
-    if (id && (!customerId || !original)) return;
+    if (id !== original?.id || (original && original.customerId !== customerId)) return;
     const { firstName, lastName, email, phone, jobTitle, isActive } = this.form.getRawValue();
     if (!firstName.trim() || !lastName.trim() || firstName.length > 100 || lastName.length > 100) {
       this.error.set('Podaj imię i nazwisko (do 100 znaków każde).');
