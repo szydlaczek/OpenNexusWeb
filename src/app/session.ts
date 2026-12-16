@@ -189,6 +189,23 @@ export class Session {
 
   async createActivity(customerId: string, input: QuickActivity, signal: AbortSignal) {
     validateRecordId(customerId);
+    return this.postActivity(input, signal, customerId);
+  }
+
+  async createStandaloneActivity(input: QuickActivity, signal: AbortSignal) {
+    const response = await this.postActivity(input, signal);
+    if (response?.status === 201) {
+      const record = await response.json();
+      validateRecordId(record.id);
+      if (record.customerId !== null || record.contactId !== null ||
+          record.kind !== input.kind || record.status !== input.status) {
+        throw new Error('Unexpected standalone activity');
+      }
+    }
+    return response;
+  }
+
+  private postActivity(input: QuickActivity, signal: AbortSignal, customerId?: string) {
     const { subject, kind, status, description, dueAt } = input;
     if (!['Note', 'Task'].includes(kind) || !['Planned', 'InProgress'].includes(status)) {
       throw new Error('Invalid initial activity');
