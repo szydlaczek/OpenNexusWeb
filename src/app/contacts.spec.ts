@@ -31,6 +31,73 @@ describe('Contacts directory', () => {
     fixture.detectChanges();
   }
 
+  async function draft() {
+    request.mockResolvedValueOnce(list());
+    start();
+    await visible('Strona 1');
+    click('Dodaj kontakt');
+    await visible('bez przypisania do klienta');
+    const [first, last] = root.querySelectorAll<HTMLInputElement>('form input');
+    first.value = ' Ada ';
+    last.value = 'Nowa';
+    for (const input of [first, last]) input.dispatchEvent(new Event('input'));
+    return first;
+  }
+
+  it('allows only basic fields even when the input contains a forged link or tenant', async () => {
+    const input = {
+      firstName: 'Ada', lastName: 'Nowa', email: null, phone: null, jobTitle: null, isActive: true,
+    };
+    const extra = { ...input, customerId: contact.id, tenantId: contact.id, customFields: {}, id: contact.id };
+    request.mockResolvedValueOnce(new Response(null, { status: 201 }));
+    await TestBed.inject(Session).createStandaloneContact(extra, new AbortController().signal);
+    const [url, init] = request.mock.calls[0];
+    expect(url).toBe('http://127.0.0.1:4200/api/contacts');
+    expect(init.method).toBe('POST');
+    expect(JSON.parse(init.body)).toEqual(input);
+  });
+
+  it('preserves a rejected draft and never retries an uncertain write', async () => {
+    const first = await draft();
+    request.mockResolvedValueOnce(Response.json({ errors: { CustomFields: ['required'] } }, { status: 400 }))
+      .mockResolvedValueOnce(new Response(null, { status: 403 }))
+      .mockRejectedValueOnce(new Error('offline'));
+    for (const message of ['Firma wymaga pól', 'Brak uprawnień do dodania', 'Nie udało się potwierdzić']) {
+      click('Zapisz kontakt');
+      await visible(message);
+      expect(root.querySelector('input')?.value).toBe(first.value);
+    }
+    expect(first.value).toBe(' Ada ');
+    expect(request).toHaveBeenCalledTimes(4);
+  });
+
+  it('discards the draft on a POST 401', async () => {
+    await draft();
+    request.mockResolvedValueOnce(new Response(null, { status: 401 }));
+    click('Zapisz kontakt');
+    await visible('Sesja wygasła');
+    expect(root.querySelector('form')).toBeNull();
+  });
+
+  it('aborts a pending write and ignores its late 201 after identity change', async () => {
+    await draft();
+    let finish!: (response: Response) => void;
+    request.mockReturnValueOnce(new Promise<Response>(done => { finish = done; })).mockResolvedValueOnce(empty());
+    click('Zapisz kontakt');
+    await visible('Zapisywanie');
+    client.tokenParsed.tenant_id = 'second';
+    client.onAuthRefreshSuccess();
+    await visible('W tej firmie nie ma jeszcze kontaktów');
+    expect(request.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(root.querySelector('form')).toBeNull();
+    finish(new Response(null, { status: 201 }));
+    await new Promise(done => setTimeout(done, 0));
+    click('Dodaj kontakt');
+    await visible('Zapisz kontakt');
+    expect(root.querySelector('input')?.value).toBe('');
+    expect(request).toHaveBeenCalledTimes(3);
+  });
+
   it('opens an unlinked contact read-only and re-fetches the same page without customer requests', async () => {
     request.mockResolvedValueOnce(list()).mockResolvedValueOnce(list(2))
       .mockResolvedValueOnce(Response.json(contact)).mockResolvedValueOnce(list(2));

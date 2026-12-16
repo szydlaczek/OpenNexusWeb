@@ -172,6 +172,14 @@ export class Session {
 
   async createContact(customerId: string, input: ContactInput, signal: AbortSignal) {
     validateRecordId(customerId);
+    return this.postContact(input, signal, customerId);
+  }
+
+  createStandaloneContact(input: ContactInput, signal: AbortSignal) {
+    return this.postContact(input, signal);
+  }
+
+  private postContact(input: ContactInput, signal: AbortSignal, customerId?: string) {
     const { firstName, lastName, email, phone, jobTitle, isActive } = input;
     return this.request('/api/contacts', signal, {
       method: 'POST', body: JSON.stringify({ customerId, firstName, lastName, email, phone, jobTitle, isActive }),
