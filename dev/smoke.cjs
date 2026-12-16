@@ -736,9 +736,14 @@ async function check(browser, scenario) {
     ]);
     assert.equal(created.status(), 201);
     const record = await created.json();
-    assert.equal(record.customerId, null);
     assert.equal(created.headers().location, '/api/contacts/' + record.id);
-    assert.deepEqual(refreshed.filter(row => row.id === record.id), [record]);
+    // Database timestamps can have different precision after a round trip.
+    const matches = refreshed.filter(row => row.id === record.id);
+    assert.equal(matches.length, 1);
+    for (const item of [record, matches[0]]) {
+      assert.equal(item.customerId, null);
+      for (const [key, value] of Object.entries(draft)) assert.equal(item[key], value);
+    }
     await visible('Zapisano kontakt');
     await directory(() => click('Następna'), 2, 200, 27);
     assert.deepEqual(posts, [draft, draft]);
@@ -771,6 +776,7 @@ async function check(browser, scenario) {
   }
 })().catch(error => {
   // Browser error details may include callback parameters.
-  console.error('Browser smoke failed', error.name);
+  const line = error.stack?.match(/smoke[.]cjs:(\d+):/)?.[1];
+  console.error('Browser smoke failed', error.name, line ?? 'unknown line');
   process.exitCode = 1;
 });
