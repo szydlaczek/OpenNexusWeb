@@ -202,8 +202,8 @@ async function checkOpportunityCreation(page, click, visible) {
   assert.equal(writes.length, 1);
   const expected = { title: 'Local offer', amount: 1450.05, currency: 'EUR', pipelineId: pipeline.id, stageId: stage.id };
   assert.deepEqual(writes[0].postDataJSON(), expected);
-  const { id } = await created.json();
-  assert.ok(id);
+  const location = created.headers().location;
+  assert.match(location, /^\/api\/sales\/opportunities\/[a-f0-9-]{36}$/i);
   await click('Wróć do lejków');
   await fill('Denied offer');
   grant('sales-reader');
@@ -216,7 +216,7 @@ async function checkOpportunityCreation(page, click, visible) {
   assert.equal(read.status(), 200);
   const result = await read.json();
   assert.equal(result.totalCount, 1);
-  assert.equal(result.items[0].id, id);
+  assert.equal(location, '/api/sales/opportunities/' + result.items[0].id);
   for (const [field, value] of Object.entries(expected)) assert.equal(result.items[0][field], value);
   await visible('Local offer');
   assert.equal(writes.length, 2);
